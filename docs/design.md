@@ -71,7 +71,7 @@ Rejected:
 
 ZXing-C++ compiled to WebAssembly. Actively maintained, and ZXing is the engine inside a large share of real scanner apps, so "ZXing reads it" says something about the real world. It also runs in Node, so unit tests and the browser use the same decoder.
 
-Two things Dev must do, both part of the contract:
+Two things the code must do, both part of the contract:
 1. **Serve the wasm from our own origin.** By default the package fetches its `.wasm` from the jsDelivr CDN. That would break the promise that nothing leaves the browser. `src/scan/decoder.ts` imports `zxing-wasm/reader/zxing_reader.wasm?url` and passes it through `prepareZXingModule({ overrides: { locateFile: () => wasmUrl } })` before the first read. A browser test fails the build if the page makes any request to another origin.
 2. **Call it with fixed options:** `{ formats: ['QRCode'], tryHarder: true, tryInvert: false, tryRotate: false, tryDownscale: false, maxNumberOfSymbols: 1 }`. `tryInvert: false` matters: an accidentally inverted render must fail, because many phone scanners do not read inverted codes.
 
@@ -192,6 +192,7 @@ export type Content =
 export type ContentErrorCode =
   | 'EMPTY'                  // nothing to encode
   | 'TOO_LONG'               // does not fit MAX_VERSION at the chosen level (set by encodeQr)
+  | 'INVALID_TEXT'           // not well-formed Unicode: contains a lone surrogate (set by encodeQr)
   | 'WIFI_SSID_REQUIRED'
   | 'WIFI_SSID_TOO_LONG'     // more than 32 UTF-8 bytes
   | 'WIFI_PASSWORD_LENGTH';  // WPA: not 8..63 characters; WEP: empty
@@ -232,6 +233,7 @@ export function encodeQr(payload: string, ecc: Ecc): Result<QrMatrix, ContentErr
 
 - Text is encoded as UTF-8 (byte mode where needed). The smallest version that fits is used. `boostEcc` is off: the level in the result is the level the user chose.
 - A payload that does not fit version 20 at the chosen level returns `{ code: 'TOO_LONG' }`. Version 20 holds roughly 650 bytes at level M, far more than a link or Wi-Fi details need. The cap keeps the sculpture legible, the block count bounded (at most about 4,700 blocks) and the printed object a sensible size.
+- A payload that is not well-formed Unicode (a lone surrogate, such as a truncated emoji) returns `{ code: 'INVALID_TEXT' }`. The text is never repaired or altered.
 - The matrix never includes the quiet zone. The quiet zone is added by every consumer through the helpers below, so it cannot be forgotten or doubled.
 
 ### 5.4 `core/matrix.ts`
