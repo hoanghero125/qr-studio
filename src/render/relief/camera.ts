@@ -10,9 +10,9 @@ const START_POLAR = MathUtils.degToRad(90 - 38);
 const MAX_POLAR = MathUtils.degToRad(80);
 const NEAR_ZENITH = 1e-4; // exactly 0 would leave the camera without an up direction
 const PLINTH_SIZE = 12.5;
-const PLINTH_SHARE = 0.7; // of the stage's shorter side, at the start pose
+const PLINTH_SHARE = 0.7; // of the shorter side of the free space right of the panel, at the start pose
 const DRAG_PX = 4; // a pointer that moves further than this while down is a drag
-const TOP_SHARE = 0.58; // of the stage's shorter side; the flat code on the page uses the same share
+const TOP_SHARE = 0.58; // of the shorter side of the free space right of the panel; the flat code uses the same share
 const FLAT_SHARE = TOP_SHARE; // the flat code is the same size as the top view
 const TARGET_Y = 1.1;
 const VIEW_MS = 700;
@@ -73,7 +73,7 @@ export function createCameraRig(
   captureCamera.position.set(0, TABLET_TOP + 20, 0);
   captureCamera.lookAt(0, TABLET_TOP, 0);
 
-  let width = 1;
+  let width = 1; // of the picture's own space: the stage less the room kept for the panel
   let height = 1;
   let wanted: View = 'orbit';
   let opening = true;
@@ -81,7 +81,7 @@ export function createCameraRig(
   let savedOrbit: Pose | null = null;
   const listeners = new Set<(view: View) => void>();
 
-  /** Half the visible height that makes `extent` world units fill `share` of the shorter side. */
+  /** Half the visible height that makes `extent` world units fill `share` of the shorter side of the free space. */
   const halfHeight = (extent: number, share: number) =>
     (extent / (2 * share)) * (height / Math.min(width, height));
   const orbitK = () =>
@@ -179,7 +179,7 @@ export function createCameraRig(
 
     resize(w, h, shift) {
       const wasK = orbitK();
-      width = w;
+      width = w - 2 * shift;
       height = h;
       camera.aspect = w / h;
       if (shift === 0) camera.clearViewOffset();
