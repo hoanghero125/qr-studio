@@ -1,8 +1,20 @@
 # Relief
 
-Relief is a static site where a QR code is a sculpture. You type; the code assembles as a 3D relief on a plinth under studio lighting; you can orbit it. The top view is the real, scannable code. Nothing you type leaves the browser.
+Relief is a static site where a QR code is a sculpture. You type; the code assembles as a 3D relief on a plinth under studio lighting; you can orbit it. The top view is the real, scannable code.
 
-This repository is at its scaffold stage: the build, tests, lint and CI are in place and the page is a placeholder. The design is in [docs/design.md](docs/design.md).
+Live site: https://hoanghero125.github.io/qr-studio/
+
+It has six material presets. A built-in scan check decodes the top view and reports whether it reads. You can download the code as PNG, SVG, or an STL file for 3D printing. It makes text or link codes and Wi-Fi codes. The design is in [docs/design.md](docs/design.md).
+
+## Privacy
+
+Nothing you type leaves the browser. A Content-Security-Policy in `index.html` blocks requests to other origins, and a test checks that the page makes none. There are no analytics and no remote fonts.
+
+One limit to know about: GitHub Pages serves all project sites of an account from one origin, `hoanghero125.github.io`. Other project sites of the same account share that origin with this one. Code on those sites runs in the same origin and could read this page and its local storage; a custom domain would isolate it.
+
+## Printing
+
+The STL has a 2.0 mm base and 1.2 mm relief. Print it flat, base down, with the raised blocks darker than the base: at 0.2 mm layers, pause at 2.0 mm and change to a dark filament. You can also paint the raised blocks a dark colour.
 
 ## Run it
 
@@ -23,6 +35,10 @@ npm run check                     # lint, typecheck, unit tests, build, browser 
 Single steps: `npm run lint`, `npm run typecheck`, `npm test` (unit), `npm run build`, `npm run test:e2e` (needs a build first). `npm run format` fixes formatting. `npm run preview` serves `dist/` at `http://localhost:4173/qr-studio/`.
 
 The site is served under the base path `/qr-studio/`, set only in `vite.config.ts`.
+
+## Deployment
+
+Pushes to `main` deploy to GitHub Pages through `.github/workflows/deploy.yml`. `main` only receives release and hotfix pull requests.
 
 ## Contributing: project rules
 
