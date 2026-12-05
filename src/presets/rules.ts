@@ -31,6 +31,10 @@ export function validatePreset(p: Preset): string[] {
   need(luminance(p.tablet.color) >= 0.55, 'tablet colour needs a luminance of at least 0.55');
   need(luminance(p.ink) <= 0.08, 'ink needs a luminance of at most 0.08');
   need(
+    p.block.emissive === undefined || luminance(p.block.emissive) <= 0.05,
+    'block emissive needs a luminance of at most 0.05',
+  );
+  need(
     p.block.metalness !== 0 || luminance(p.block.color) <= 0.08,
     'a non-metal block colour needs a luminance of at most 0.08',
   );
