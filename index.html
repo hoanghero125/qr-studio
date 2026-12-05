@@ -11,10 +11,71 @@
     <title>Relief</title>
   </head>
   <body>
+    <header>
+      <h1 class="wordmark">Relief</h1>
+    </header>
     <main>
-      <h1>Relief</h1>
-      <p id="status">Loading</p>
+      <div
+        id="stage"
+        role="img"
+        aria-label="QR code sculpture"
+        data-mode="flat"
+        data-view="orbit"
+        data-settled="false"
+      ></div>
+
+      <div id="views">
+        <button type="button" id="view-top" aria-pressed="false">Top view</button>
+        <button type="button" id="view-flat" aria-pressed="false">Flat</button>
+      </div>
+
+      <div id="presets"></div>
+
+      <section id="panel" aria-label="Content">
+        <div class="content-types">
+          <button type="button" data-content-type="text" aria-pressed="true">Text</button>
+          <button type="button" data-content-type="wifi" aria-pressed="false">Wi-Fi</button>
+        </div>
+        <label for="content-text">Link or text</label>
+        <textarea id="content-text" rows="3"></textarea>
+        <div class="wifi-fields" hidden>
+          <label for="wifi-ssid">Network name</label>
+          <input id="wifi-ssid" type="text" autocomplete="off" />
+          <label for="wifi-password">Password</label>
+          <input id="wifi-password" type="text" autocomplete="off" />
+          <label for="wifi-security">Security</label>
+          <select id="wifi-security">
+            <option value="WPA">WPA/WPA2</option>
+            <option value="WEP">WEP</option>
+            <option value="NONE">None</option>
+          </select>
+          <label for="wifi-hidden">Hidden network</label>
+          <input id="wifi-hidden" type="checkbox" />
+        </div>
+        <fieldset class="ecc">
+          <legend>Error correction</legend>
+          <button type="button" data-ecc="L" aria-pressed="false">L</button>
+          <button type="button" data-ecc="M" aria-pressed="true">M</button>
+          <button type="button" data-ecc="Q" aria-pressed="false">Q</button>
+          <button type="button" data-ecc="H" aria-pressed="false">H</button>
+        </fieldset>
+        <p id="content-error"></p>
+      </section>
+
+      <section class="wall">
+        <div id="label"></div>
+        <div id="scan-status" aria-live="polite" data-status="idle"></div>
+        <div id="downloads">
+          <button type="button" id="download-png" disabled>PNG</button>
+          <button type="button" id="download-svg" disabled>SVG</button>
+          <button type="button" id="download-stl" disabled>STL</button>
+          <span id="stl-info"></span>
+        </div>
+      </section>
     </main>
+    <footer>
+      <p class="privacy">Made in your browser. Nothing you type is sent anywhere.</p>
+    </footer>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

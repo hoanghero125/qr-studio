@@ -1,0 +1,269 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--page-background);
+  color: var(--page-text);
+  font-family: var(--font-mono);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+  letter-spacing: var(--tracking-wide);
+}
+
+[hidden] {
+  display: none;
+}
+
+/* The stage: the object, with no frame; its canvas has the page's own colour. */
+#stage {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 56svh;
+  background: var(--page-background);
+  container-type: size;
+  touch-action: none;
+}
+
+/* The flat code: a square of the same share of the stage as the relief's top view, centred in
+   the space the panel leaves free. */
+#stage svg {
+  --side: calc(var(--code-share) * min(100cqw, 100cqh));
+  top: calc((100cqh - var(--side)) / 2);
+  left: calc(var(--panel-room) + (100cqw - var(--panel-room) - var(--side)) / 2);
+  width: var(--side);
+  height: var(--side);
+}
+
+#stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.wordmark {
+  position: fixed;
+  top: var(--space-4);
+  left: var(--margin);
+  z-index: 1;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-wordmark);
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 1;
+  pointer-events: none;
+}
+
+main {
+  padding: 56svh var(--margin) 0;
+}
+
+/* Controls are words: small, tracked, quiet; the pressed one is inked and underlined. */
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+}
+
+button {
+  min-width: var(--control-size);
+  min-height: var(--control-size);
+  padding: 0 var(--space-2);
+  border: 0;
+  background: none;
+  color: var(--page-muted);
+  cursor: pointer;
+}
+
+button:hover,
+button[aria-pressed="true"] {
+  color: var(--page-text);
+}
+
+button[aria-pressed="true"] {
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.35em;
+  text-decoration-thickness: 1px;
+}
+
+button:disabled {
+  color: var(--page-muted);
+  opacity: 0.45;
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 2px solid var(--page-accent);
+  outline-offset: 2px;
+}
+
+label,
+legend {
+  display: block;
+  padding: 0;
+  color: var(--page-muted);
+  font-size: var(--text-small);
+}
+
+textarea,
+input[type="text"],
+select {
+  display: block;
+  width: 100%;
+  min-height: var(--control-size);
+  padding: var(--space-2) 0;
+  border: 0;
+  border-bottom: 1px solid var(--page-hairline);
+  border-radius: 0;
+  background: none;
+  resize: none;
+}
+
+input[type="checkbox"] {
+  min-width: var(--control-size);
+  min-height: var(--control-size);
+}
+
+#panel {
+  width: 100%;
+}
+
+#panel label {
+  margin-top: var(--space-3);
+}
+
+#panel label:first-of-type {
+  margin-top: var(--space-3);
+}
+
+.content-types,
+.ecc {
+  display: flex;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.content-types button,
+.ecc button {
+  padding-left: 0;
+  padding-right: var(--space-2);
+}
+
+.ecc {
+  margin-top: var(--space-4);
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.ecc legend {
+  float: left;
+  margin-right: var(--space-3);
+  line-height: var(--control-size);
+}
+
+#content-error:not(:empty) {
+  margin: var(--space-3) 0 0;
+}
+
+#presets {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-3);
+}
+
+#presets:not(:empty) {
+  padding-top: var(--space-4);
+}
+
+#views {
+  position: fixed;
+  top: var(--space-3);
+  right: var(--margin);
+  z-index: 1;
+  display: flex;
+  gap: var(--space-2);
+}
+
+#label:not(:empty),
+#scan-status:not(:empty) {
+  padding-top: var(--space-4);
+}
+
+#downloads {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin-left: calc(-1 * var(--space-2));
+  padding-top: var(--space-3);
+}
+
+#stl-info {
+  color: var(--page-muted);
+  font-size: var(--text-small);
+}
+
+footer {
+  padding: var(--space-5) var(--margin) var(--space-4);
+}
+
+.privacy {
+  margin: 0;
+  color: var(--page-muted);
+  font-size: var(--text-small);
+}
+
+@media (min-width: 900px) {
+  #stage {
+    height: 100svh;
+  }
+
+  main {
+    padding: 0;
+  }
+
+  #panel {
+    position: fixed;
+    top: 50%;
+    left: var(--margin);
+    width: 340px;
+    transform: translateY(-50%);
+  }
+
+  #presets {
+    position: fixed;
+    bottom: var(--margin);
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  #presets:not(:empty) {
+    padding-top: 0;
+  }
+
+  .wall {
+    position: fixed;
+    right: var(--margin);
+    bottom: var(--margin);
+    width: 300px;
+  }
+
+  footer {
+    position: fixed;
+    bottom: var(--margin);
+    left: var(--margin);
+    padding: 0;
+  }
+}

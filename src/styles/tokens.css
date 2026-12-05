@@ -1,0 +1,40 @@
+:root {
+  /* The default preset's page colours; the active preset overwrites them. */
+  --page-background: #e9e6e0;
+  --page-text: #1c1b19;
+  --page-muted: #8a867e;
+  --page-accent: #1c1b19;
+  --page-hairline: color-mix(in srgb, var(--page-text) 22%, transparent);
+
+  --font-display: "Instrument Serif", Georgia, serif;
+  --font-mono: "Geist Mono", ui-monospace, monospace;
+
+  --text-small: 0.6875rem;
+  --text-body: 0.75rem;
+  --text-title: 1.5rem;
+  --text-wordmark: 2.25rem;
+  --tracking-wide: 0.08em;
+  --leading-body: 1.7;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 1rem;
+  --space-4: 1.5rem;
+  --space-5: 2.5rem;
+
+  /* Distance of the pieces of the wall from the edge of the window. */
+  --margin: 2.5rem;
+  --control-size: 1.75rem;
+  /* Space the panel takes on the left of the stage (none on a phone). */
+  --panel-room: calc(var(--margin) + 340px);
+  /* Share of the stage's shorter side: the flat code and the relief's top view (camera.ts). */
+  --code-share: 0.58;
+}
+
+@media (max-width: 899.98px) {
+  :root {
+    --margin: 1.25rem;
+    --control-size: 2.75rem;
+    --panel-room: 0px;
+  }
+}

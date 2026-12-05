@@ -84,7 +84,7 @@ Rejected:
 
 ### 3D: `three`, used directly
 
-It gives physically based materials, image-based lighting from a procedurally built studio, soft shadows, instancing and orbit controls. Used: `WebGLRenderer`, `MeshPhysicalMaterial`, `InstancedMesh`, `PMREMGenerator`, `ShadowMaterial`, and from `three/addons`: `OrbitControls`, `RoundedBoxGeometry`.
+It gives physically based materials, image-based lighting from a procedurally built studio, soft shadows, instancing and orbit controls. Used: `WebGLRenderer`, `MeshPhysicalMaterial`, `InstancedMesh`, `PMREMGenerator`, `ShadowMaterial`, and from `three/addons`: `OrbitControls`, `RoundedBoxGeometry`. `three` is pinned to exactly `0.187.0`, and `@types/three` (dev-time types only, nothing is shipped) to the same exact version.
 
 Rejected:
 - react-three-fiber: brings React for a page that needs none.
@@ -327,8 +327,20 @@ export interface AssemblyPlan {
 }
 
 export function planAssembly(
-  prev: QrMatrix | null, next: QrMatrix | null, opts: { reducedMotion: boolean; first: boolean },
+  prev: QrMatrix | null, next: QrMatrix | null,
+  opts: {
+    reducedMotion: boolean; first: boolean;
+    /** Height (0..1) a module has right now, in the grid its entry refers to. When given,
+     *  `fromHeight` of every entry is this instead of the assumed 0 or 1, and an entry whose
+     *  start equals its target does not move. This is how an interrupted animation continues. */
+    currentHeight?: (row: number, col: number) => number;
+  },
 ): AssemblyPlan;
+
+/** Height of entry `i` at `tMs` after the plan started: `fromHeight` up to the delay, `toHeight`
+ *  from delay plus duration on, continuous between. A rise eases out and overshoots by at most 3%
+ *  of its travel; a sink eases in. Pure. */
+export function heightAt(plan: AssemblyPlan, i: number, tMs: number): number;
 ```
 
 Pure and unit-tested. `blocks.ts` plays a plan; it makes no timing decisions of its own. Timings are in section 9.4.
@@ -441,6 +453,25 @@ export interface AppContext {
 export type Mount = (root: HTMLElement, ctx: AppContext) => void;
 ```
 
+The mounts are named `mountInputPanel`, `mountPresetPicker`, `mountWallLabel`, `mountScanStatus`, `mountDownloads` and `mountViewControls`, called by `main.ts` with `#panel`, `#presets`, `#label`, `#scan-status`, `#downloads` and `#views`. Until M1-5, `ScanResult` and `ScanVerdict` are declared in `store.ts` as types only; the scan item moves them to `scan/scanCheck.ts`.
+
+```ts
+// app/pipeline.ts
+export const DEBOUNCE_MS = 120;
+export interface Pipeline {
+  getRenderer(): Renderer;
+  /** Replace the renderer (flat to relief, or back). The caller owns and disposes the old one. */
+  swapRenderer(next: Renderer): Promise<void>;
+  dispose(): void;
+}
+export function createPipeline(
+  store: Store, renderer: Renderer,
+  opts: { specimen: string; onSettled?: (settled: boolean) => void },
+): Pipeline;
+```
+
+`createPipeline` applies the preset and shows the current content at once, with no debounce. `onSettled(false)` is called when a content or ecc change is seen and when a swap starts; `onSettled(true)` when the latest `setMatrix` has resolved and the generation was raised. `main.ts` writes it to `#stage[data-settled]`. `swapRenderer` gives the new renderer the current preset, view and matrix, writes `store.mode`, and raises the generation when the new `setMatrix` resolves. A `store.set` whose values are all `Object.is`-equal to the current ones notifies nobody.
+
 Flow, owned by `pipeline.ts`: a change to `content` or `ecc` is debounced 120 ms, then `buildPayload` -> `encodeQr` -> `store.set({ encoded })` -> `renderer.setMatrix(...)` -> on resolve, `renderGeneration + 1`. A change to `presetId` calls `renderer.setPreset` and bumps `renderGeneration`. `ui/scanStatus.ts` subscribes to `renderGeneration`, waits 150 ms, runs `checkScan(renderer.captureTop, matrix)` and writes `scan`; a result whose `generation` is no longer current is discarded. Features never call each other: they meet only in the store.
 
 When the field is empty the page shows a specimen: the code for the site's own address (`location.origin + import.meta.env.BASE_URL`). It is a real code and can be downloaded.
@@ -453,13 +484,14 @@ World units. Y is up. Matrix column maps to +X, matrix row to +Z, so the code re
 
 - **Tablet**: the light slab that carries the code. Always 10 x 10 units, 0.4 thick, edges bevelled 0.04. One cell is `u = 10 / cells(matrix)`. The outer `QUIET_ZONE` cells on every side are bare tablet: the quiet zone is part of the object, not a setting.
 - **Blocks**: one per dark module. Footprint `u * (1 - 2 * inset)`, height `u * relief.height` (plus variation, section 8.1), top edges bevelled `u * relief.bevel`. Drawn as one `InstancedMesh` of `RoundedBoxGeometry` (2 bevel segments up to 2,000 blocks, 1 above). Blocks are always the dark modules. The base is always the light one.
-- **Plinth**: 12.5 x 12.5 x 1.4, edges bevelled 0.03. The tablet floats 0.08 above it on a hidden riser inset 0.6 from the tablet's edge, which leaves a shadow gap all round: the way a museum mounts an object. This one detail does more for "gallery" than any effect.
+- **Plinth**: 12.5 x 12.5 x 1.4, edges bevelled 0.03. The tablet floats 0.08 above it on a dark riser inset 0.12 from the tablet's edge, which leaves a dark shadow gap all round: the way a museum mounts an object. This one detail does more for "gallery" than any effect.
 - **Floor**: a large plane with `ShadowMaterial` only. The scene background is the preset's `page.background`, the same colour as the page, so the canvas has no visible edge and the plinth stands in the page itself.
 - **Contact shadow**: a small greyscale texture generated from the matrix (4 px per cell, dark footprints, three box-blur passes done in JS, no `ctx.filter`) multiplied into the tablet's colour. Strength is `relief.contactShadow` (at most 0.15). It seats the blocks on the tablet; without it they look pasted on.
 - **Grain**: one 256 x 256 tiling noise texture generated at run time, used as a bump map with per-material strength `grain`. It gives plaster, paper and stone a surface at a cost of zero downloaded bytes.
-- **Renderer**: `antialias: true`, device pixel ratio capped at 2 (1.5 on the low tier), `NeutralToneMapping` (it keeps base colours true, which keeps contrast predictable), sRGB output, `PCFSoftShadowMap`, shadow map 2048 (1024 on the low tier), `shadowMap.autoUpdate = false`.
-- **Camera**: perspective, 28 degree vertical field of view (a long lens, as in product photography). Starting pose: azimuth -32, elevation 38 degrees, distance chosen so the plinth fills about 70% of the stage's shorter side. `OrbitControls` with damping, no panning, polar angle limited to 0..80 degrees, zoom limited to 0.6x..1.8x of the start distance.
-- **Top view on screen**: a 700 ms tween (easeInOutCubic) to polar 0, azimuth 0, while the field of view narrows from 28 to 6 degrees and the camera dollies back to keep the tablet the same size, ending with the tablet filling 86% of the stage's shorter side. At 6 degrees the picture is near-orthographic: block sides are invisible. Dragging while in top view returns to orbit (the same tween reversed) and fires `onViewChange('orbit')`.
+- **Renderer**: `antialias: true`, device pixel ratio capped at 2 (1.5 on the low tier), `NeutralToneMapping` (it keeps base colours true, which keeps contrast predictable), sRGB output, `PCFShadowMap` (three 0.187.0 removed `PCFSoftShadowMap`; this is its soft filter), shadow map 2048 (1024 on the low tier), `shadowMap.autoUpdate = false`.
+- **Camera**: perspective, 28 degree vertical field of view (a long lens, as in product photography). Starting pose: azimuth +32 (the key's convention: positive towards +X, so the shadows fall into view), elevation 38 degrees, distance chosen so the plinth fills about 70% of the stage's shorter side. `OrbitControls` with damping, no panning, polar angle limited to 0..80 degrees, zoom limited to 0.6x..1.8x of the start distance.
+- **Top view on screen**: a 700 ms tween (easeInOutCubic) to polar 0, azimuth 0, while the field of view narrows from 28 to 6 degrees and the camera dollies back to keep the tablet the same size, ending with the tablet filling 58% of the stage's shorter side (it was 86%: with the stage now filling the window the modules came out so large that the seams between blocks broke the decoder's finder patterns, and the smaller code also leaves room for the page's text around it). At 6 degrees the picture is near-orthographic: block sides are invisible. Dragging while in top view returns to orbit (the same tween reversed) and fires `onViewChange('orbit')`.
+- **Build notes (M1-3).** `shadow.radius` is set from the key's softness as a fixed world distance (0.05 units per step of softness), so the penumbra is the same on both quality tiers. The preset's softbox and exposure values are tuned so no slab clips: the tablet, the plinth top and the plinth's sides read as three different values and Plaster's blocks carry a faint `emissive` (`#3A3633`) so their shaded sides stay graphite. The relief renderer reports that it can no longer be used (context lost for good, or the governor's last step) by dispatching a `relief-fallback` event on the stage; `main.ts` then swaps to the flat renderer. The tablet's contact texture is dark under every block and in the crevices between neighbours (the environment light has no occlusion, and without it the thin seams between adjacent blocks read as light lines that break the finder patterns for a decoder).
 - **Capture**: `captureTop` uses a separate `OrthographicCamera` straight down, framed exactly on the tablet. It renders to the real canvas, not to a render target, so tone mapping, colour space and antialiasing are identical to the screen: within one synchronous task it resizes the drawing buffer to `sizePx`, renders, reads the pixels with `gl.readPixels` (flipped to top-left origin), restores the size and renders the user's view again. The browser composites only after the task, so nothing flickers. The capture always uses settled block heights.
 
 ---
@@ -506,6 +538,7 @@ export interface MaterialSpec {
   clearcoat?: number;           // 0..1
   clearcoatRoughness?: number;  // 0..1
   grain?: number;               // 0..1 bump strength of the shared noise texture
+  emissive?: string;            // faint self-light: keeps a matte dark block from going to pure black
 }
 
 export interface KeyLight {
@@ -644,11 +677,13 @@ One object, and a wall label. The page is a gallery wall: the sculpture stands i
 | `#wifi-ssid`, `#wifi-password`, `#wifi-security`, `#wifi-hidden` | Wi-Fi fields | |
 | `[data-ecc="L\|M\|Q\|H"]` | error-correction switch | `aria-pressed` |
 | `#content-error` | content error message | `data-code` |
-| `#presets`, `[data-preset="<id>"]` | preset chips | `aria-pressed` |
+| `#presets`, `[data-preset="<id>"]` | preset chips; `#presets` is an empty container in the markup and the chips are generated from `PRESETS` | `aria-pressed` |
+| `#views` | wraps the two view toggles | |
 | `#view-top` | top-view toggle | `aria-pressed` |
 | `#view-flat` | relief / flat toggle (hidden when relief is unavailable) | `aria-pressed` |
 | `#label` | wall label | |
 | `#scan-status` | scan result, `aria-live="polite"` | `data-status="idle\|checking\|pass\|marginal\|fail"`, `data-contrast`, `data-generation` |
+| `#downloads` | wraps the three download buttons and `#stl-info` | |
 | `#download-png`, `#download-svg`, `#download-stl` | download buttons | `disabled` |
 | `#stl-info` | printed size, e.g. "80 × 80 × 3.2 mm" | |
 
@@ -709,6 +744,7 @@ Sizes are gzipped and enforced by `scripts/check-size.mjs` at the end of every b
 | Decoder wasm | 430 KB | with the decoder JS |
 
 - three is imported by name from `three` and `three/addons/...` only inside `src/render/relief`, so it lands in one chunk and tree-shakes as far as it can. The 280 KB figure is to be confirmed in M1-3 with the pinned version; if the real number is higher, the budget is corrected in this document, not worked around.
+- **Measured in M1-3** (three 0.187.0, named imports, one lazy chunk `relief-<hash>.js`): the relief chunk is 139.3 KB gzipped, half of the 280 KB budget; the entry script is 8.3 KB gzipped. `scripts/check-size.mjs` classifies files by what `dist/index.html` loads at once (entry script, `modulepreload` links, stylesheets): those count towards the entry, CSS, font and initial-total budgets; any other `.js` is lazy and must be a `relief*` chunk (280 KB) or a `decoder*` file (20 KB), and a lazy `.wasm` file is a decoder (430 KB). A lazy script of any other name is reported as having no budget.
 - **Idle means idle.** There is no permanent animation loop. `loop.ts` exposes `invalidate()`; a frame is requested only when something changed: an assembly in progress, a camera tween, orbit damping still settling, a resize, a preset fade. When the last of these ends, no `requestAnimationFrame` is pending and the GPU does nothing. The shadow map is re-rendered only on frames where blocks or the key light changed. Rendering stops while the tab is hidden.
 - **Quality governor.** Two tiers, `high` and `low` (pixel ratio 1.5, shadow map 1024, one bevel segment). Start on `low` when the shorter screen side is under 500 CSS px or `navigator.hardwareConcurrency` is 4 or less. If, during any assembly, 30 consecutive frames take longer than 40 ms each, drop one step: `high` to `low`, `low` to flat (with the status line "Switched to the flat view to keep things smooth."). Never step up automatically.
 - Targets on a mid-range laptop with integrated graphics: 60 frames per second while animating a version-10 code; the flat specimen visible in under 1 s on a fast connection; input to settled sculpture in under 700 ms for a same-size change; scan check in under 150 ms after the decoder is loaded.
@@ -716,6 +752,8 @@ Sizes are gzipped and enforced by `scripts/check-size.mjs` at the end of every b
 ---
 
 ## 12. Testing without a human looking
+
+`main.ts` sets `window.__relief` to the `AppContext` (`{ store, getRenderer }`). It is a test handle: browser tests set content and call `getRenderer().captureTop(n)` through it. Remove it, or gate it behind a development flag, once the input panel exists (M1-4 or M1-5).
 
 **Unit (Vitest, Node).**
 - `content`: every rule and example of 5.2, every error code.

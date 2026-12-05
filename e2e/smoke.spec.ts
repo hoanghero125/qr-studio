@@ -14,7 +14,7 @@ test('the built page loads under the base path without console errors', async ({
     }
   });
   await page.goto('./');
-  await expect(page.locator('#status')).toHaveText('Ready');
+  await expect(page.locator('#stage[data-settled="true"]')).toBeVisible();
   expect(assets.length).toBeGreaterThan(0);
   for (const asset of assets) {
     expect(asset.url.startsWith('/qr-studio/')).toBe(true);
