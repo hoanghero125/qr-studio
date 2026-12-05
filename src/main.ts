@@ -42,15 +42,21 @@ const store = createStore({
   scan: { status: 'idle' },
 });
 
+const specimen = location.origin + import.meta.env.BASE_URL;
+
 function describeStage() {
-  const { mode, view, encoded } = store.get();
+  const { mode, view, encoded, content } = store.get();
   stage.dataset.mode = mode;
   stage.dataset.view = view;
+  // A Wi-Fi code is named by its network: the password is never written into the page.
+  const typed = content.type === 'text' ? content.text.trim() : '';
   stage.setAttribute(
     'aria-label',
-    encoded.ok
-      ? `QR code sculpture encoding: ${encoded.value.payload}`
-      : 'QR code sculpture: no code is shown',
+    !encoded.ok
+      ? 'QR code sculpture: no code is shown'
+      : content.type === 'wifi'
+        ? `QR code sculpture: Wi-Fi network "${content.ssid}"`
+        : `QR code sculpture encoding: ${typed === '' ? specimen : typed}`,
   );
 }
 store.subscribe(describeStage);
@@ -58,7 +64,7 @@ describeStage();
 
 let booted = false;
 const pipeline = createPipeline(store, createFlatRenderer(stage, { reducedMotion }), {
-  specimen: location.origin + import.meta.env.BASE_URL,
+  specimen,
   onSettled: (settled) => {
     stage.dataset.settled = String(settled);
     // Probing for WebGL can block the page for a moment on a cold start, so it waits until the
@@ -71,7 +77,8 @@ const pipeline = createPipeline(store, createFlatRenderer(stage, { reducedMotion
 });
 
 const ctx: AppContext = { store, getRenderer: () => pipeline.getRenderer() };
-(window as unknown as { __relief: AppContext }).__relief = ctx;
+// The test handle exists only while a test driver controls the browser.
+if (navigator.webdriver) (window as unknown as { __relief: AppContext }).__relief = ctx;
 
 const mounts: [string, Mount][] = [
   ['panel', mountInputPanel],

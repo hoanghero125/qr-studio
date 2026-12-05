@@ -388,6 +388,64 @@ describe('planAssembly for the first assembly', () => {
   });
 });
 
+describe('planAssembly timing figures of the design that need both ends', () => {
+  it('lets a same-size change ripple out to nearly 180 ms, not only stay under it', () => {
+    const plan = planAssembly(A, B, MOTION);
+    const { rising } = groups(plan, B);
+    const aKeys = darkKeys(A);
+    const added = rising.filter((i) => !aKeys.has(key(at(plan.row, i), at(plan.col, i))));
+    const latest = Math.max(...added.map((i) => at(plan.delayMs, i)));
+    expect(latest).toBeGreaterThanOrEqual(120);
+    expect(latest).toBeLessThanOrEqual(180);
+  });
+
+  it('spreads the data modules of a size change across 520 ms plus at most 30 ms of offset', () => {
+    const plan = planAssembly(SMALL, LARGE, MOTION);
+    const { rising } = groups(plan, LARGE);
+    const data = rising.filter((i) => kindOf(LARGE, at(plan.row, i), at(plan.col, i)) === 0);
+    const delays = data.map((i) => at(plan.delayMs, i));
+    // The data group starts after the sink (160) and the pattern step (120).
+    expect(Math.min(...delays)).toBeGreaterThanOrEqual(280);
+    expect(Math.max(...delays)).toBeLessThanOrEqual(280 + 520 + 30);
+    expect(Math.max(...delays) - Math.min(...delays)).toBeGreaterThanOrEqual(400);
+  });
+
+  it('spreads the data modules of the first assembly across 520 ms plus at most 30 ms', () => {
+    const plan = planAssembly(null, LARGE, FIRST);
+    const { rising } = groups(plan, LARGE);
+    const data = rising.filter((i) => kindOf(LARGE, at(plan.row, i), at(plan.col, i)) === 0);
+    const delays = data.map((i) => at(plan.delayMs, i));
+    expect(Math.min(...delays)).toBeGreaterThanOrEqual(120);
+    expect(Math.max(...delays)).toBeLessThanOrEqual(120 + 520 + 30);
+    expect(Math.max(...delays) - Math.min(...delays)).toBeGreaterThanOrEqual(400);
+  });
+
+  it('uses most of the time the design allows for a size change and for a first assembly', () => {
+    expect(planAssembly(SMALL, LARGE, MOTION).totalMs).toBeGreaterThanOrEqual(1000);
+    expect(planAssembly(null, LARGE, FIRST).totalMs).toBeGreaterThanOrEqual(800);
+  });
+
+  it('gives a rise a real overshoot, of at least 1 percent of its travel', () => {
+    const plan = planAssembly(A, B, MOTION);
+    const { rising } = groups(plan, B);
+    const aKeys = darkKeys(A);
+    const added = rising.filter((i) => !aKeys.has(key(at(plan.row, i), at(plan.col, i))));
+    const i = added[0];
+    if (i === undefined) throw new Error('no module rises');
+    const delay = at(plan.delayMs, i);
+    let peak = 0;
+    for (let t = delay; t <= delay + 320; t += 1) peak = Math.max(peak, heightAt(plan, i, t));
+    expect(peak).toBeGreaterThanOrEqual(1.01);
+    expect(peak).toBeLessThanOrEqual(1.03 + 1e-6);
+  });
+
+  it('has no sink in a first assembly even when the code is large', () => {
+    const plan = planAssembly(null, BIGGEST, FIRST);
+    expect(plan.count).toBe(darkCount(BIGGEST));
+    for (let i = 0; i < plan.count; i++) expect(at(plan.toHeight, i)).toBe(1);
+  });
+});
+
 describe('planAssembly with reduced motion', () => {
   const cases: Array<[string, QrMatrix | null, QrMatrix | null, boolean]> = [
     ['a same-size change', A, B, false],

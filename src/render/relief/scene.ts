@@ -116,7 +116,7 @@ export function createScene(grain: Texture): SceneParts {
 
   const floor = new Mesh(
     keep(new PlaneGeometry(80, 80)),
-    keep(new ShadowMaterial({ opacity: 0.12 })),
+    keep(new ShadowMaterial({ opacity: 0.09 })),
   );
   floor.rotation.x = -Math.PI / 2;
   // Just under the plinth's base, so the two never fight for the same pixels.

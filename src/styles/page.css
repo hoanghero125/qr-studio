@@ -1,19 +1,33 @@
+@import "./fonts.css";
+
 * {
   box-sizing: border-box;
 }
 
+/* The wall changes colour with the preset: the registered page colours transition on the root
+   and everything that reads them follows. */
+:root {
+  transition:
+    --page-background var(--fade) ease-in-out,
+    --page-text var(--fade) ease-in-out,
+    --page-muted var(--fade) ease-in-out,
+    --page-accent var(--fade) ease-in-out;
+}
+
 body {
+  min-height: 100svh;
   margin: 0;
   background: var(--page-background);
   color: var(--page-text);
   font-family: var(--font-mono);
-  font-size: var(--text-body);
+  font-size: var(--text-data);
   line-height: var(--leading-body);
   letter-spacing: var(--tracking-wide);
+  font-variant-numeric: tabular-nums;
 }
 
 [hidden] {
-  display: none;
+  display: none !important;
 }
 
 /* The stage: the object, with no frame; its canvas has the page's own colour. */
@@ -31,11 +45,17 @@ body {
 /* The flat code: a square of the same share of the stage as the relief's top view, centred in
    the space the panel leaves free. */
 #stage svg {
-  --side: calc(var(--code-share) * min(100cqw, 100cqh));
+  --free: calc(100cqw - var(--panel-room));
+  --side: calc(var(--code-share) * min(var(--free), 100cqh));
   top: calc((100cqh - var(--side)) / 2);
-  left: calc(var(--panel-room) + (100cqw - var(--panel-room) - var(--side)) / 2);
+  left: calc(var(--panel-room) + (var(--free) - var(--side)) / 2);
   width: var(--side);
   height: var(--side);
+}
+
+#stage svg rect,
+#stage svg path {
+  transition: fill var(--fade) ease-in-out;
 }
 
 #stage canvas {
@@ -44,6 +64,45 @@ body {
   width: 100%;
   height: 100%;
   display: block;
+}
+
+/* The relief's layers (the canvas and the old picture of a preset change). Seen from above the
+   object is the tablet and a short shadow: the rest of the plinth fades into the wall, so
+   nothing of it runs under the wall label. `--open` goes from 1 to 0 on the stage as the view
+   turns, which closes the window. */
+.relief-view,
+.relief-veil {
+  --free: calc(100cqw - var(--panel-room));
+  --side: calc(var(--code-share) * min(var(--free), 100cqh));
+  --cx: calc(var(--panel-room) + var(--free) / 2);
+  --soft: calc(var(--side) * 0.03);
+  --reach: calc(var(--side) * 0.52 + var(--open) * 4000px);
+  position: absolute;
+  inset: 0;
+  mask-image:
+    linear-gradient(
+      to right,
+      transparent calc(var(--cx) - var(--reach) - var(--soft)),
+      #000 calc(var(--cx) - var(--reach)),
+      #000 calc(var(--cx) + var(--reach)),
+      transparent calc(var(--cx) + var(--reach) + var(--soft))
+    ),
+    linear-gradient(
+      to bottom,
+      transparent calc(50cqh - var(--reach) - var(--soft)),
+      #000 calc(50cqh - var(--reach)),
+      #000 calc(50cqh + var(--reach)),
+      transparent calc(50cqh + var(--reach) + var(--soft))
+    );
+  mask-composite: intersect;
+}
+
+#stage {
+  transition: --open var(--turn) ease-in-out;
+}
+
+#stage[data-view="top"] {
+  --open: 0;
 }
 
 .wordmark {
@@ -55,7 +114,7 @@ body {
   font-family: var(--font-display);
   font-size: var(--text-wordmark);
   font-weight: 400;
-  letter-spacing: 0;
+  letter-spacing: -0.01em;
   line-height: 1;
   pointer-events: none;
 }
@@ -80,7 +139,7 @@ button {
   padding: 0 var(--space-2);
   border: 0;
   background: none;
-  color: var(--page-muted);
+  color: var(--page-caption);
   cursor: pointer;
 }
 
@@ -90,29 +149,43 @@ button[aria-pressed="true"] {
 }
 
 button[aria-pressed="true"] {
-  font-weight: 600;
   text-decoration: underline;
-  text-underline-offset: 0.35em;
   text-decoration-thickness: 1px;
+  text-underline-offset: 0.45em;
 }
 
 button:disabled {
-  color: var(--page-muted);
-  opacity: 0.45;
+  opacity: 0.4;
   cursor: default;
+}
+
+button:disabled:hover {
+  color: var(--page-caption);
 }
 
 :focus-visible {
   outline: 2px solid var(--page-accent);
-  outline-offset: 2px;
+  outline-offset: 3px;
 }
 
+textarea:focus-visible,
+input[type="text"]:focus-visible,
+select:focus-visible {
+  outline-offset: 4px;
+}
+
+/* Captions name a field; what is entered is larger and in the full text colour. */
 label,
 legend {
   display: block;
   padding: 0;
-  color: var(--page-muted);
-  font-size: var(--text-small);
+  color: var(--page-caption);
+  font-size: var(--text-caption);
+  line-height: 1.4;
+}
+
+label:not([for="wifi-hidden"]) {
+  margin-bottom: var(--space-1);
 }
 
 textarea,
@@ -126,45 +199,121 @@ select {
   border-bottom: 1px solid var(--page-hairline);
   border-radius: 0;
   background: none;
+  font-size: var(--text-entry);
+  letter-spacing: 0;
+  line-height: 1.5;
+  caret-color: var(--page-accent);
   resize: none;
 }
 
+textarea:focus,
+input[type="text"]:focus,
+select:focus {
+  border-bottom-color: var(--page-text);
+}
+
+textarea::placeholder {
+  color: var(--page-muted);
+}
+
+input:disabled {
+  opacity: 0.4;
+}
+
+/* The select keeps its own quiet chevron: a thin line in a mid grey that reads on every wall. */
+select {
+  appearance: none;
+  border-radius: 0;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23909090' stroke-width='1'%3E%3Cpath d='M.5.5 5 5 9.5.5'/%3E%3C/svg%3E");
+  background-position: right 2px center;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+
+option {
+  background: var(--page-background);
+  color: var(--page-text);
+}
+
+/* The checkbox is a small square, filled when on. */
 input[type="checkbox"] {
-  min-width: var(--control-size);
-  min-height: var(--control-size);
+  appearance: none;
+  flex: none;
+  width: 0.875rem;
+  height: 0.875rem;
+  margin: 0;
+  border: 1px solid var(--page-text);
+  background: none;
+  cursor: pointer;
+}
+
+input[type="checkbox"]:checked {
+  background: var(--page-text);
+  box-shadow: inset 0 0 0 2px var(--page-background);
 }
 
 #panel {
   width: 100%;
-}
-
-#panel label {
-  margin-top: var(--space-3);
-}
-
-#panel label:first-of-type {
-  margin-top: var(--space-3);
+  padding-top: var(--space-4);
 }
 
 .content-types,
 .ecc {
   display: flex;
-  gap: var(--space-2);
+  gap: var(--space-1);
   margin: 0;
   padding: 0;
   border: 0;
 }
 
-.content-types button,
-.ecc button {
-  padding-left: 0;
-  padding-right: var(--space-2);
+.content-types {
+  margin-left: calc(-1 * var(--space-2));
+}
+
+.content-types button {
+  font-size: var(--text-data);
+  letter-spacing: var(--tracking-wide);
+}
+
+#panel > label[for="content-text"],
+.wifi-fields label {
+  margin-top: var(--space-3);
+}
+
+#panel > label[for="content-text"] {
+  margin-top: var(--space-4);
+}
+
+.wifi-fields {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+}
+
+.wifi-fields > :not(label[for="wifi-hidden"], #wifi-hidden) {
+  grid-column: 1 / -1;
+}
+
+.wifi-fields > label[for="wifi-hidden"] {
+  display: flex;
+  align-items: center;
+  grid-column: 1;
+  min-height: var(--control-size);
+  margin-top: var(--space-3);
+}
+
+.wifi-fields > #wifi-hidden {
+  grid-column: 2;
+  margin-top: var(--space-3);
+}
+
+.wifi-fields:not([hidden]) {
+  margin-top: var(--space-3);
 }
 
 .ecc {
-  margin-top: var(--space-4);
-  flex-wrap: wrap;
   align-items: center;
+  margin-top: var(--space-3);
 }
 
 .ecc legend {
@@ -173,18 +322,85 @@ input[type="checkbox"] {
   line-height: var(--control-size);
 }
 
-#content-error:not(:empty) {
-  margin: var(--space-3) 0 0;
+.ecc button {
+  min-width: var(--control-size);
+  padding: 0;
+  font-size: var(--text-data);
 }
 
+#content-error {
+  margin: 0;
+  color: var(--page-text);
+  font-size: var(--text-data);
+}
+
+#content-error:not(:empty) {
+  margin-top: var(--space-3);
+  padding-left: var(--space-3);
+  border-left: 1px solid var(--page-text);
+  line-height: 1.5;
+}
+
+/* Preset chips: a small round split on the diagonal into the preset's ink and paper. The active
+   chip is ringed and named beneath it; the other names stay for assistive technology. */
 #presets {
   display: flex;
-  justify-content: center;
-  gap: var(--space-3);
+  justify-content: space-between;
+  gap: var(--space-1);
+  padding: var(--space-4) 0 var(--space-5);
 }
 
-#presets:not(:empty) {
-  padding-top: var(--space-4);
+#presets button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: var(--control-size);
+  min-height: var(--control-size);
+  padding: 0;
+}
+
+#presets .swatch {
+  display: block;
+  width: 1.625rem;
+  height: 1.625rem;
+  border-radius: 50%;
+  background-image: linear-gradient(135deg, var(--ink) 50%, var(--paper) 50%);
+  box-shadow: inset 0 0 0 1px var(--page-hairline);
+}
+
+#presets button[aria-pressed="true"] .swatch {
+  box-shadow:
+    0 0 0 3px var(--page-background),
+    0 0 0 4px var(--page-text);
+}
+
+#presets button:not([aria-pressed="true"]):hover .swatch {
+  box-shadow:
+    0 0 0 3px var(--page-background),
+    0 0 0 4px var(--page-hairline);
+}
+
+#presets .name {
+  position: absolute;
+  top: calc(100% + 0.125rem);
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--page-text);
+  font-size: var(--text-caption);
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+#presets button:not([aria-pressed="true"]) .name {
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+}
+
+#presets button[aria-pressed="true"] {
+  text-decoration: none;
 }
 
 #views {
@@ -193,36 +409,98 @@ input[type="checkbox"] {
   right: var(--margin);
   z-index: 1;
   display: flex;
-  gap: var(--space-2);
+  gap: var(--space-1);
 }
 
-#label:not(:empty),
-#scan-status:not(:empty) {
+/* The wall label: a hairline, the work's title in italic serif, then the plain facts. */
+.wall {
   padding-top: var(--space-4);
+}
+
+#label {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--page-hairline);
+  font-size: var(--text-data);
+}
+
+#label p {
+  margin: 0;
+}
+
+.label-title {
+  margin-bottom: var(--space-1);
+  font-family: var(--font-display);
+  font-size: var(--text-title);
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 1.1;
+}
+
+.label-size {
+  color: var(--page-caption);
+  font-size: var(--text-caption);
+}
+
+/* The scan result is the label's last line: the same type, told apart without colour. */
+#scan-status {
+  margin-top: var(--space-2);
+  font-size: var(--text-data);
+  line-height: 1.5;
+}
+
+#scan-status[data-status="idle"] {
+  display: none;
+}
+
+#scan-status[data-status="checking"] {
+  color: var(--page-caption);
+}
+
+#scan-status[data-status="marginal"] {
+  text-decoration: underline dotted;
+  text-underline-offset: 0.3em;
+}
+
+#scan-status[data-status="fail"] {
+  padding-left: var(--space-2);
+  border-left: 2px solid var(--page-text);
+  font-style: italic;
 }
 
 #downloads {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-2);
+  gap: 0 var(--space-1);
   margin-left: calc(-1 * var(--space-2));
-  padding-top: var(--space-3);
+  padding-top: var(--space-2);
+}
+
+#downloads button {
+  letter-spacing: 0.12em;
+}
+
+#downloads button:not(:disabled):hover {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.45em;
 }
 
 #stl-info {
-  color: var(--page-muted);
-  font-size: var(--text-small);
+  margin-left: var(--space-2);
+  color: var(--page-caption);
+  font-size: var(--text-caption);
 }
 
 footer {
-  padding: var(--space-5) var(--margin) var(--space-4);
+  padding: var(--space-4) var(--margin) var(--space-4);
 }
 
 .privacy {
   margin: 0;
-  color: var(--page-muted);
-  font-size: var(--text-small);
+  color: var(--page-caption);
+  font-size: var(--text-caption);
 }
 
 @media (min-width: 900px) {
@@ -239,31 +517,46 @@ footer {
     top: 50%;
     left: var(--margin);
     width: 340px;
+    padding-top: 0;
     transform: translateY(-50%);
   }
 
+  /* On the wall the chips are a row under the object. */
   #presets {
     position: fixed;
     bottom: var(--margin);
     left: 50%;
+    justify-content: center;
+    gap: var(--space-2);
+    padding: 0 0 var(--space-3);
     transform: translateX(-50%);
   }
 
-  #presets:not(:empty) {
-    padding-top: 0;
+  #presets button {
+    min-width: 1.875rem;
+    min-height: 1.875rem;
   }
 
   .wall {
     position: fixed;
     right: var(--margin);
     bottom: var(--margin);
-    width: 300px;
+    width: var(--wall-width);
+    padding-top: 0;
   }
 
   footer {
     position: fixed;
     bottom: var(--margin);
     left: var(--margin);
+    width: 340px;
     padding: 0;
+  }
+}
+
+/* Where the free space is narrow the chips sit above the privacy line instead of beside it. */
+@media (min-width: 900px) and (max-width: 1099.98px) {
+  #presets {
+    bottom: calc(var(--margin) + 3rem);
   }
 }

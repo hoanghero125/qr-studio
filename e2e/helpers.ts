@@ -397,3 +397,196 @@ export function canvasBuffer(page: Page): Promise<{ width: number; height: numbe
     return c ? { width: c.width, height: c.height } : null;
   });
 }
+
+// ---- page, panel and preset helpers -------------------------------------------------------
+
+export const PRESET_IDS = [
+  'plaster',
+  'obsidian',
+  'bronze',
+  'cyanotype',
+  'oxblood',
+  'moonstone',
+] as const;
+
+export type PresetKey = (typeof PRESET_IDS)[number];
+
+export const DESKTOP = { width: 1440, height: 900 };
+export const LAPTOP = { width: 900, height: 700 };
+export const PHONE = { width: 390, height: 844 };
+
+export interface StoreView {
+  content: Content;
+  ecc: string;
+  presetId: string;
+  view: string;
+  mode: string;
+  renderGeneration: number;
+  encoded:
+    | { ok: true; payload: string; size: number; version: number }
+    | { ok: false; code: string; message: string };
+}
+
+/** The parts of the store the tests look at, read through the test handle. */
+export function storeView(page: Page): Promise<StoreView> {
+  return page.evaluate(() => {
+    const s = (window as unknown as WithHandle).__relief.store.get();
+    return {
+      content: s.content,
+      ecc: s.ecc,
+      presetId: s.presetId,
+      view: s.view,
+      mode: s.mode,
+      renderGeneration: s.renderGeneration,
+      encoded: s.encoded.ok
+        ? {
+            ok: true as const,
+            payload: s.encoded.value.payload,
+            size: s.encoded.value.size,
+            version: s.encoded.value.version,
+          }
+        : { ok: false as const, code: s.encoded.error.code, message: s.encoded.error.message },
+    };
+  });
+}
+
+/** Turns any CSS colour into the `rgb(r, g, b)` text the browser computes for it. */
+export function cssColour(page: Page, value: string): Promise<string> {
+  return page.evaluate((v) => {
+    const probe = document.createElement('span');
+    probe.style.color = v;
+    document.body.appendChild(probe);
+    const out = getComputedStyle(probe).color;
+    probe.remove();
+    return out;
+  }, value);
+}
+
+/** The computed background colour of the body, as `rgb(...)`. */
+export function bodyBackground(page: Page): Promise<string> {
+  return page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+}
+
+/** The four page colours on the root, each normalised to `rgb(...)`. */
+export function pageColours(page: Page): Promise<{
+  background: string;
+  text: string;
+  muted: string;
+  accent: string;
+}> {
+  return page.evaluate(() => {
+    const root = getComputedStyle(document.documentElement);
+    const norm = (name: string) => {
+      const probe = document.createElement('span');
+      probe.style.color = root.getPropertyValue(name).trim();
+      document.body.appendChild(probe);
+      const out = getComputedStyle(probe).color;
+      probe.remove();
+      return out;
+    };
+    return {
+      background: norm('--page-background'),
+      text: norm('--page-text'),
+      muted: norm('--page-muted'),
+      accent: norm('--page-accent'),
+    };
+  });
+}
+
+/** Types into the text field through the DOM, switching to the text tab first if needed. */
+export async function typeText(page: Page, text: string): Promise<void> {
+  if ((await page.locator('[data-content-type="text"]').getAttribute('aria-pressed')) !== 'true') {
+    await page.locator('[data-content-type="text"]').click();
+  }
+  await page.locator('#content-text').fill(text);
+}
+
+/** Fills the Wi-Fi fields through the DOM, switching to the Wi-Fi tab first if needed. */
+export async function typeWifi(
+  page: Page,
+  wifi: { ssid: string; password: string; security: 'WPA' | 'WEP' | 'NONE'; hidden: boolean },
+): Promise<void> {
+  if ((await page.locator('[data-content-type="wifi"]').getAttribute('aria-pressed')) !== 'true') {
+    await page.locator('[data-content-type="wifi"]').click();
+  }
+  await page.locator('#wifi-security').selectOption(wifi.security);
+  await page.locator('#wifi-ssid').fill(wifi.ssid);
+  if (wifi.security !== 'NONE') await page.locator('#wifi-password').fill(wifi.password);
+  await page.locator('#wifi-hidden').setChecked(wifi.hidden);
+}
+
+/** Hides every overlay of the page but keeps its layout, so only the stage's picture is left. */
+export async function hideOverlays(page: Page): Promise<void> {
+  await page.addStyleTag({
+    content: 'header, #panel, #presets, .wall, #views, footer { visibility: hidden !important; }',
+  });
+}
+
+/** The box around every pixel whose luma (0..1) is below `lumaMax`, or null when there is none. */
+export function darkBounds(
+  img: Rgba,
+  lumaMax = 0.3,
+): { x0: number; y0: number; x1: number; y1: number } | null {
+  let x0 = img.width;
+  let y0 = img.height;
+  let x1 = -1;
+  let y1 = -1;
+  for (let y = 0; y < img.height; y++) {
+    for (let x = 0; x < img.width; x++) {
+      const i = (y * img.width + x) * 4;
+      const luma =
+        (0.2126 * (img.data[i] ?? 0) +
+          0.7152 * (img.data[i + 1] ?? 0) +
+          0.0722 * (img.data[i + 2] ?? 0)) /
+        255;
+      if (luma < lumaMax) {
+        if (x < x0) x0 = x;
+        if (y < y0) y0 = y;
+        if (x > x1) x1 = x;
+        if (y > y1) y1 = y;
+      }
+    }
+  }
+  return x1 < 0 ? null : { x0, y0, x1, y1 };
+}
+
+/** Side in pixels of the top view capture used for scan checks. */
+export function captureSideFor(size: number): number {
+  return Math.min(1024, Math.max(384, (size + 2 * QUIET_ZONE) * 8));
+}
+
+/** Mean colour of the pixels of a rectangle of an image. */
+export function meanColour(
+  img: Rgba,
+  rect: { x: number; y: number; w: number; h: number },
+): [number, number, number] {
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  let n = 0;
+  for (let y = rect.y; y < rect.y + rect.h; y++) {
+    for (let x = rect.x; x < rect.x + rect.w; x++) {
+      const i = (y * img.width + x) * 4;
+      r += img.data[i] ?? 0;
+      g += img.data[i + 1] ?? 0;
+      b += img.data[i + 2] ?? 0;
+      n++;
+    }
+  }
+  return [r / n, g / n, b / n];
+}
+
+export function colourDistance(a: number[], b: number[]): number {
+  return Math.hypot(
+    (a[0] ?? 0) - (b[0] ?? 0),
+    (a[1] ?? 0) - (b[1] ?? 0),
+    (a[2] ?? 0) - (b[2] ?? 0),
+  );
+}
+
+/** Overrides `navigator.webdriver` before any page script runs. */
+export async function hideWebdriverFlag(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false });
+  });
+}
