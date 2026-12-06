@@ -531,7 +531,7 @@ footer {
   font-size: var(--text-caption);
 }
 
-@media (min-width: 1366px), (min-width: 900px) and (min-height: 700px) {
+@media (min-width: 1366px) and (min-height: 420px), (min-width: 900px) and (min-height: 700px) {
   #stage {
     height: 100svh;
   }
@@ -596,7 +596,7 @@ footer {
    if that is not enough. Below 1366px the wall is 300px wide, drops the decoded text and the
    print hint, and keeps a reserved height (--wall-reserve, the tallest it gets), so the code's
    size depends on the window only, not on the status line. */
-@media (min-width: 1366px), (min-width: 900px) and (min-height: 700px) {
+@media (min-width: 1366px) and (min-height: 420px), (min-width: 900px) and (min-height: 700px) {
   :root {
     --stage-free: calc(100vw - var(--panel-room));
     --code-right: calc(
@@ -618,7 +618,7 @@ footer {
   }
 }
 
-@media (min-width: 1366px) {
+@media (min-width: 1366px) and (min-height: 420px) {
   :root {
     --wall-w: max(
       min(var(--wall-width), calc(100vw - var(--margin) - var(--code-right) - var(--space-3))),
@@ -666,7 +666,8 @@ footer {
 /* A window wide but under 700px tall has no room for the two-column page with the code at 240px:
    it gets the one-column page, which scrolls as a whole (the stage, the wordmark and the view
    toggles scroll with it) and keeps the code at 240px. */
-@media (min-width: 900px) and (max-width: 1365.98px) and (max-height: 699.98px) {
+@media (min-width: 900px) and (max-width: 1365.98px) and (max-height: 699.98px),
+  (min-width: 900px) and (max-height: 419.98px) {
   :root {
     --stage-h: max(56svh, 418px);
   }

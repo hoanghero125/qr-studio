@@ -90,7 +90,8 @@
 }
 
 /* One column: a phone, or a window wide but too short for the two-column page. */
-@media (max-width: 899.98px), (max-width: 1365.98px) and (max-height: 699.98px) {
+@media (max-width: 899.98px), (max-width: 1365.98px) and (max-height: 699.98px),
+  (max-height: 419.98px) {
   :root {
     --margin: 1.25rem;
     --control-size: 2.75rem;
