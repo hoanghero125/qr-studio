@@ -829,9 +829,9 @@ A check that M1-1 must include: a browser test that creates a WebGL2 context in 
 ### 13.2 `deploy.yml`: Pages from `main`
 
 - Triggers: `push` to `main`, and `workflow_dispatch`.
-- `permissions: contents: read, pages: write, id-token: write`. `concurrency: { group: pages, cancel-in-progress: false }`.
-- Job `build`: checkout; setup-node as above; `npm ci --ignore-scripts`; `npm run lint`; `npm run typecheck`; `npm test`; `npm run build`; `actions/configure-pages`; `actions/upload-pages-artifact` with `path: dist`.
-- Job `deploy`: `needs: build`, `environment: github-pages`, runs `actions/deploy-pages`.
+- Top-level `permissions: contents: read`; only the `deploy` job gets `pages: write` and `id-token: write`. `concurrency: { group: pages, cancel-in-progress: false }`.
+- Job `build`: checkout; setup-node as above; `npm ci --ignore-scripts`; `npm run lint`; `npm run typecheck`; `npm test`; `npm run build`; `actions/upload-pages-artifact` with `path: dist`. There is no `actions/configure-pages` step: its outputs are unused because the base path is fixed in `vite.config.ts`, and it would need a Pages permission in the build job.
+- Job `deploy`: `needs: build`, runs only for `refs/heads/main`, `environment: github-pages`, runs `actions/deploy-pages`.
 - The browser tests are not repeated here: `main` only receives `release/*` and `hotfix/*` pull requests, and those have passed the full `check` job.
 - Every action in `ci.yml` and `deploy.yml` is pinned to a full commit SHA, with the version in a trailing comment; Dependabot keeps them current.
 
