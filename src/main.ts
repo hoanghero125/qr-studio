@@ -147,6 +147,7 @@ flatToggle.addEventListener('click', async () => {
   switching = true;
   try {
     const toFlat = pipeline.getRenderer().mode === 'relief';
+    store.set({ fallbackReason: undefined });
     remember(toFlat ? 'flat' : 'relief');
     await (toFlat ? leaveRelief() : enterRelief());
   } finally {
@@ -155,7 +156,11 @@ flatToggle.addEventListener('click', async () => {
 });
 
 // Context lost for good, or frames too slow even on the low tier: flat, without a reload.
-stage.addEventListener('relief-fallback', () => void leaveRelief());
+stage.addEventListener('relief-fallback', (event) => {
+  const reason = (event as CustomEvent).detail;
+  if (reason === 'slow' || reason === 'context-lost') store.set({ fallbackReason: reason });
+  void leaveRelief();
+});
 
 function startRelief() {
   flatToggle.hidden = !webgl2Available();

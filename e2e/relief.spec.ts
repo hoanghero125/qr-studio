@@ -25,6 +25,7 @@ import {
   waitForNoFrames,
   waitSettled,
 } from './helpers';
+import { waitFinal } from './scanHelpers';
 
 test.describe.configure({ timeout: reliefWait(RELIEF_TEST_TIMEOUT) });
 
@@ -162,7 +163,8 @@ test.describe('relief on the page', () => {
     for (const s of flat) expect(threeCode.test(s.body), s.url).toBe(false);
     const entry = relief.filter((s) => flat.some((f) => f.url === s.url));
     for (const s of entry) expect(threeCode.test(s.body), s.url).toBe(false);
-    const lazy = relief.filter((s) => !flat.some((f) => f.url === s.url));
+    const isDecoder = (url: string) => /\/decoder-[^/]+\.js$/.test(url);
+    const lazy = relief.filter((s) => !flat.some((f) => f.url === s.url) && !isDecoder(s.url));
     expect(lazy).toHaveLength(1);
     expect(threeCode.test(lazy[0]?.body ?? '')).toBe(true);
   });
@@ -364,6 +366,7 @@ test.describe('reduced motion', () => {
 
   test('settles within 300 ms of a content change', async ({ page }) => {
     await openRelief(page);
+    await waitFinal(page);
     const ms = await page.evaluate(
       () =>
         new Promise<number>((resolve, reject) => {

@@ -32,6 +32,14 @@
   initial-value: 1;
 }
 
+/* The side of the code on screen (the flat code and the relief's top view), in pixels, set by the
+   page stylesheet; the relief renderer reads it. */
+@property --code-side {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
 /* The space the panel takes on the left of the stage. The flat code and the relief both read it
    from here; a length, so the computed value is in pixels. */
 @property --panel-room {
@@ -81,7 +89,8 @@
   --code-share: 0.58;
 }
 
-@media (max-width: 899.98px) {
+/* One column: a phone, or a window wide but too short for the two-column page. */
+@media (max-width: 899.98px), (max-width: 1365.98px) and (max-height: 699.98px) {
   :root {
     --margin: 1.25rem;
     --control-size: 2.75rem;
@@ -89,7 +98,7 @@
   }
 }
 
-@media (min-width: 900px) and (max-width: 1099.98px) {
+@media (min-width: 900px) and (max-width: 1099.98px) and (min-height: 700px) {
   :root {
     --wall-width: 290px;
   }

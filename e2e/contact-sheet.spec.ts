@@ -7,10 +7,10 @@ import {
   RELIEF_TEST_TIMEOUT,
   reliefWait,
   screenshotRgba,
-  setContent,
   waitForNoFrames,
   waitSettled,
 } from './helpers';
+import { setContentAndSettle } from './scanHelpers';
 
 test.describe.configure({ timeout: reliefWait(RELIEF_TEST_TIMEOUT) });
 
@@ -48,8 +48,7 @@ test('saves the contact sheet', async ({ page }, info) => {
   // The default relief view, settled and idle.
   await page.setViewportSize(DESKTOP);
   await openRelief(page);
-  await setContent(page, { type: 'text', text: PAYLOAD });
-  await waitSettled(page);
+  await setContentAndSettle(page, { type: 'text', text: PAYLOAD });
   await waitForNoFrames(page);
   const standing = await page.screenshot();
   await save(info, 'relief-default', standing);
@@ -77,16 +76,14 @@ test('saves the contact sheet', async ({ page }, info) => {
 
   // The flat fallback.
   await openStage(page, '?render=flat');
-  await setContent(page, { type: 'text', text: PAYLOAD });
-  await waitSettled(page);
+  await setContentAndSettle(page, { type: 'text', text: PAYLOAD });
   await save(info, 'flat', await page.screenshot());
   expect(await decodedText(await screenshotRgba(page, page.locator('#stage')))).toBe(PAYLOAD);
 
   // A phone-width relief view.
   await page.setViewportSize(PHONE);
   await openRelief(page);
-  await setContent(page, { type: 'text', text: PAYLOAD });
-  await waitSettled(page);
+  await setContentAndSettle(page, { type: 'text', text: PAYLOAD });
   await waitForNoFrames(page);
   await save(info, 'phone', await page.screenshot());
 });

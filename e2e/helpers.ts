@@ -249,6 +249,11 @@ export async function openRelief(page: Page, query = '?render=relief'): Promise<
   await page
     .locator(`#stage[data-mode="relief"][data-settled="true"]`)
     .waitFor({ timeout: reliefWait(RELIEF_SETTLE_TIMEOUT) });
+  // The scan check of the settled picture is one long main-thread task on a software
+  // rasteriser; later steps start only once it is over.
+  await page
+    .locator('#scan-status:not([data-status="checking"])')
+    .waitFor({ state: 'attached', timeout: reliefWait(RELIEF_SETTLE_TIMEOUT * 2) });
 }
 
 export async function waitSettled(page: Page): Promise<void> {
