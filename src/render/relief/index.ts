@@ -36,6 +36,12 @@ function panelShift(stage: HTMLElement): number {
   return Number.isFinite(room) ? room / 2 : 0;
 }
 
+/** The side of the code the page wants on screen (`--code-side`), 0 when it does not say. */
+function codeSide(stage: HTMLElement): number {
+  const side = Number.parseFloat(getComputedStyle(stage).getPropertyValue('--code-side'));
+  return Number.isFinite(side) ? side : 0;
+}
+
 /**
  * The relief renderer. Throws when a WebGL2 context cannot be created. Tells the page it can no
  * longer be used by dispatching `relief-fallback` on the stage (detail: the reason).
@@ -92,13 +98,21 @@ export function createReliefRenderer(stage: HTMLElement, opts: RendererOptions):
     return darkModules <= SMOOTH_BEVEL_BLOCKS && governor.tier === 'high' ? 2 : 1;
   }
 
+  let sized = '';
   function resize() {
     const w = stage.clientWidth;
     const h = stage.clientHeight;
     if (w === 0 || h === 0) return;
-    gl.setPixelRatio(Math.min(window.devicePixelRatio, TIERS[governor.tier].pixelRatio));
+    const ratio = Math.min(window.devicePixelRatio, TIERS[governor.tier].pixelRatio);
+    const shift = panelShift(stage);
+    const side = codeSide(stage);
+    // Nothing to do (and no frame to draw: setSize clears the canvas) when nothing has changed.
+    const key = [w, h, ratio, shift, side].join(' ');
+    if (key === sized) return;
+    sized = key;
+    gl.setPixelRatio(ratio);
     gl.setSize(w, h, false);
-    rig.resize(w, h, panelShift(stage));
+    rig.resize(w, h, shift, side);
   }
 
   function applyTier(tier: Tier) {

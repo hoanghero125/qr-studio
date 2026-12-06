@@ -36,7 +36,7 @@ body {
   top: 0;
   left: 0;
   width: 100%;
-  height: 56svh;
+  height: var(--stage-h);
   background: var(--page-background);
   container-type: size;
   touch-action: none;
@@ -66,6 +66,14 @@ body {
   display: block;
 }
 
+/* The side of the code on screen, flat and top view alike: on a phone the share of the stage
+   (the stage is `--stage-h` high); on a desktop it is set where the wall is placed, below. The relief
+   renderer reads the computed value. */
+:root {
+  --stage-h: 56svh;
+  --code-side: calc(var(--code-share) * min(100vw, var(--stage-h)));
+}
+
 /* The relief's layers (the canvas and the old picture of a preset change). Seen from above the
    object is the tablet and a short shadow: the rest of the plinth fades into the wall, so
    nothing of it runs under the wall label. `--open` goes from 1 to 0 on the stage as the view
@@ -73,7 +81,7 @@ body {
 .relief-view,
 .relief-veil {
   --free: calc(100cqw - var(--panel-room));
-  --side: calc(var(--code-share) * min(var(--free), 100cqh));
+  --side: var(--code-side);
   --cx: calc(var(--panel-room) + var(--free) / 2);
   --soft: calc(var(--side) * 0.03);
   --reach: calc(var(--side) * 0.52 + var(--open) * 4000px);
@@ -120,7 +128,7 @@ body {
 }
 
 main {
-  padding: 56svh var(--margin) 0;
+  padding: var(--stage-h) var(--margin) 0;
 }
 
 /* Controls are words: small, tracked, quiet; the pressed one is inked and underlined. */
@@ -446,10 +454,21 @@ input[type="checkbox"]:checked {
 #scan-status {
   margin-top: var(--space-2);
   font-size: var(--text-data);
+  letter-spacing: 0.04em;
   line-height: 1.5;
 }
 
-#scan-status[data-status="idle"] {
+/* A long payload wraps inside the column and stops at three lines. */
+.scan-decoded {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+#scan-status:empty {
   display: none;
 }
 
@@ -493,6 +512,15 @@ input[type="checkbox"]:checked {
   font-size: var(--text-caption);
 }
 
+.stl-hint {
+  flex-basis: 100%;
+  margin: 0;
+  padding-left: var(--space-2);
+  color: var(--page-caption);
+  font-size: var(--text-caption);
+  line-height: 1.5;
+}
+
 footer {
   padding: var(--space-4) var(--margin) var(--space-4);
 }
@@ -503,7 +531,7 @@ footer {
   font-size: var(--text-caption);
 }
 
-@media (min-width: 900px) {
+@media (min-width: 1366px) and (min-height: 420px), (min-width: 900px) and (min-height: 700px) {
   #stage {
     height: 100svh;
   }
@@ -541,7 +569,7 @@ footer {
     position: fixed;
     right: var(--margin);
     bottom: var(--margin);
-    width: var(--wall-width);
+    width: var(--wall-w, var(--wall-width));
     padding-top: 0;
   }
 
@@ -555,8 +583,98 @@ footer {
 }
 
 /* Where the free space is narrow the chips sit above the privacy line instead of beside it. */
-@media (min-width: 900px) and (max-width: 1099.98px) {
+@media (min-width: 900px) and (max-width: 1099.98px) and (min-height: 700px) {
   #presets {
     bottom: calc(var(--margin) + 3rem);
+  }
+}
+
+/* The code and the wall, in both modes: the flat code and the relief's top view are the same size.
+   It is 58% of the stage, or as large as fits clear of the wall, but never under 240px
+   (--code-side; the relief renderer reads it). From 1366px wide the wall stands in the room
+   between the code and the window edge (never narrower than 12.5rem), and the code shrinks only
+   if that is not enough. Below 1366px the wall is 300px wide, drops the decoded text and the
+   print hint, and keeps a reserved height (--wall-reserve, the tallest it gets), so the code's
+   size depends on the window only, not on the status line. */
+@media (min-width: 1366px) and (min-height: 420px), (min-width: 900px) and (min-height: 700px) {
+  :root {
+    --stage-free: calc(100vw - var(--panel-room));
+    --code-right: calc(
+      var(--panel-room) +
+      var(--stage-free) /
+      2 +
+      var(--code-share) *
+      min(var(--stage-free), 100svh) /
+      2
+    );
+    --code-side: min(
+      calc(var(--code-share) * min(var(--stage-free), 100svh)),
+      max(var(--code-limit, 100vw), 242px)
+    );
+  }
+
+  #stage svg {
+    --side: var(--code-side);
+  }
+}
+
+@media (min-width: 1366px) and (min-height: 420px) {
+  :root {
+    --wall-w: max(
+      min(var(--wall-width), calc(100vw - var(--margin) - var(--code-right) - var(--space-3))),
+      12.5rem
+    );
+    --code-limit: calc(
+      2 *
+      (
+        100vw -
+        var(--margin) -
+        var(--wall-w) -
+        var(--space-3) -
+        var(--panel-room) -
+        var(--stage-free) /
+        2
+      )
+    );
+  }
+}
+
+@media (min-width: 900px) and (max-width: 1365.98px) and (min-height: 700px) {
+  :root {
+    --wall-w: 300px;
+    --wall-reserve: 13rem;
+    --code-limit: calc(100svh - 2 * (var(--space-3) + var(--wall-reserve) + var(--space-3)));
+  }
+
+  .wall {
+    bottom: var(--space-3);
+    display: flex;
+    flex-direction: column;
+    min-height: var(--wall-reserve);
+  }
+
+  #downloads {
+    margin-top: auto;
+  }
+
+  .scan-decoded,
+  .stl-hint {
+    display: none;
+  }
+}
+
+/* A window wide but under 700px tall has no room for the two-column page with the code at 240px:
+   it gets the one-column page, which scrolls as a whole (the stage, the wordmark and the view
+   toggles scroll with it) and keeps the code at 240px. */
+@media (min-width: 900px) and (max-width: 1365.98px) and (max-height: 699.98px),
+  (min-width: 900px) and (max-height: 419.98px) {
+  :root {
+    --stage-h: max(56svh, 418px);
+  }
+
+  #stage,
+  .wordmark,
+  #views {
+    position: absolute;
   }
 }

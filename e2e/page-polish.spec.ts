@@ -5,6 +5,7 @@ import {
   cssColour,
   DESKTOP,
   darkBounds,
+  decodedText,
   hideOverlays,
   hideWebdriverFlag,
   LAPTOP,
@@ -14,6 +15,7 @@ import {
   pageColours,
   RELIEF_TEST_TIMEOUT,
   reliefWait,
+  requireMatrix,
   screenshotRgba,
   storeView,
   typeText,
@@ -21,6 +23,7 @@ import {
   waitForNoFrames,
   waitSettled,
 } from './helpers';
+import { forceCapture, setPayload, setPayloadAndWait, waitFinal } from './scanHelpers';
 
 test.describe.configure({ timeout: reliefWait(RELIEF_TEST_TIMEOUT) });
 
@@ -120,6 +123,311 @@ test.describe('layout at 900 x 700', () => {
     expect(size.w).toBeLessThanOrEqual(size.iw);
     expect(size.h).toBeLessThanOrEqual(size.ih);
   });
+});
+
+const NO_BOX: Box = { x: 0, y: 0, width: 0, height: 0 };
+
+function overlapDepth(a: Box, b: Box): number {
+  const x = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+  const y = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+  return x > 0 && y > 0 ? Math.round(Math.min(x, y)) : 0;
+}
+
+const MARGINAL_TEXT =
+  'Reads, with little margin. Try a higher error-correction level or the flat view.';
+const SLOW_NOTICE = 'Switched to the flat view to keep things smooth.';
+
+type ScrollAt = 'top' | 'middle' | 'bottom';
+
+/** Scrolls the page to the top, the midpoint or the bottom and waits two frames for the layout. */
+async function scrollPageTo(page: Page, at: ScrollAt): Promise<void> {
+  await page.evaluate(async (where) => {
+    const max = document.documentElement.scrollHeight - innerHeight;
+    const y = where === 'top' ? 0 : where === 'middle' ? Math.round(max / 2) : max;
+    window.scrollTo(0, y);
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  }, at);
+}
+
+/** Every block that must stay clear of the flat code, in document coordinates (page at the top). */
+async function blocksAround(page: Page, at: ScrollAt = 'top'): Promise<Array<[string, Box]>> {
+  await scrollPageTo(page, at);
+  return [
+    ['wordmark', await textBox(page.getByText('Relief', { exact: true }).first())],
+    ['views', await box(page.locator('#views'))],
+    ['panel', await box(page.locator('#panel'))],
+    ['presets', await box(page.locator('#presets'))],
+    ['label', await box(page.locator('#label'))],
+    ['scan status', await box(page.locator('#scan-status'))],
+    ['downloads', await box(page.locator('#downloads'))],
+    ['print hint', (await page.locator('.stl-hint').boundingBox()) ?? NO_BOX],
+    ['privacy line', await textBox(page.getByText(PRIVACY))],
+  ];
+}
+
+async function expectCodeClear(page: Page, at: ScrollAt = 'top'): Promise<Box> {
+  await scrollPageTo(page, at);
+  // Code and blocks are both measured in viewport coordinates at this scroll position.
+  const code = await box(page.locator('#stage svg'));
+  const hits: string[] = [];
+  for (const [name, other] of await blocksAround(page, at)) {
+    // The print hint may be left out of the page at some sizes; a block with no box cannot overlap.
+    if (name === 'print hint' && (other.width === 0 || other.height === 0)) continue;
+    expect(other.width, `${name} has a box`).toBeGreaterThan(0);
+    if (overlaps(code, other)) hits.push(`${name} by ${overlapDepth(code, other)} px`);
+  }
+  expect(hits, 'blocks that overlap the code').toEqual([]);
+  return code;
+}
+
+async function openWithVerdict(page: Page): Promise<void> {
+  await openStage(page, '?render=flat');
+  await waitSettled(page);
+  await waitFinal(page);
+  await expect(page.locator('#scan-status')).not.toHaveText('');
+}
+
+/** The tallest status in flat mode: a marginal verdict together with a fallback notice. */
+async function openWithTallestStatus(page: Page): Promise<void> {
+  await openStage(page, '?render=flat');
+  await setPayloadAndWait(page, 'https://example.com/relief');
+  await forceCapture(page, 'low-contrast');
+  const shown = await setPayloadAndWait(page, 'https://example.com/pale');
+  expect(shown.status).toBe('marginal');
+  await page.evaluate(() => {
+    (
+      window as unknown as { __relief: { store: { set(p: Record<string, unknown>): void } } }
+    ).__relief.store.set({ fallbackReason: 'slow' });
+  });
+  await expect(page.locator('#scan-status')).toContainText(MARGINAL_TEXT);
+  await expect(page.locator('#scan-status')).toContainText(SLOW_NOTICE);
+}
+
+test.describe('flat code clear of every block, with a scan verdict and the downloads shown', () => {
+  const SIZES = [
+    { width: 1440, height: 900 },
+    { width: 1366, height: 768 },
+    { width: 1280, height: 800 },
+    { width: 1280, height: 720 },
+    { width: 1100, height: 900 },
+    { width: 900, height: 700 },
+    { width: 390, height: 844 },
+  ];
+
+  for (const size of SIZES) {
+    test.describe(`at ${size.width} x ${size.height}`, () => {
+      test.use({ viewport: size });
+
+      test('keeps the code and its quiet zone clear of every other block', async ({ page }) => {
+        await openWithVerdict(page);
+        await expectCodeClear(page);
+      });
+    });
+  }
+
+  for (const size of [
+    { width: 900, height: 700 },
+    { width: 1280, height: 720 },
+  ]) {
+    test.describe(`with a marginal verdict and a fallback notice at ${size.width} x ${size.height}`, () => {
+      test.use({ viewport: size });
+
+      test('keeps the code and its quiet zone clear of every other block', async ({ page }) => {
+        await openWithTallestStatus(page);
+        await expectCodeClear(page);
+      });
+    });
+  }
+});
+
+test.describe('flat code on short windows', () => {
+  for (const size of [
+    { width: 1280, height: 600 },
+    { width: 1024, height: 500 },
+    { width: 932, height: 430 },
+    { width: 1440, height: 400 },
+    { width: 1366, height: 413 },
+    { width: 2560, height: 400 },
+  ]) {
+    test.describe(`at ${size.width} x ${size.height}`, () => {
+      test.use({ viewport: size });
+
+      test('shows the code at least 240 px wide', async ({ page }) => {
+        await openWithVerdict(page);
+        await page.locator('#stage svg').scrollIntoViewIfNeeded();
+        const seen = await page.locator('#stage svg').evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          return {
+            width: r.width,
+            visibleWidth: Math.min(r.right, innerWidth) - Math.max(r.left, 0),
+            visibleHeight: Math.min(r.bottom, innerHeight) - Math.max(r.top, 0),
+          };
+        });
+        expect(seen.width, 'width of the code').toBeGreaterThanOrEqual(240);
+        expect(seen.visibleWidth, 'visible width').toBeGreaterThanOrEqual(240);
+        expect(seen.visibleHeight, 'visible height').toBeGreaterThanOrEqual(240);
+      });
+
+      test('keeps the code and its quiet zone clear of every other block', async ({ page }) => {
+        await openWithVerdict(page);
+        await expectCodeClear(page);
+      });
+
+      if (size.height <= 500) {
+        for (const at of ['middle', 'bottom'] as const) {
+          test(`keeps the code clear of every other block with the page scrolled to the ${at}`, async ({
+            page,
+          }) => {
+            await openWithVerdict(page);
+            await expectCodeClear(page, at);
+          });
+        }
+      }
+    });
+  }
+});
+
+test.describe('flat code size does not depend on the status line', () => {
+  for (const size of [
+    { width: 1280, height: 720 },
+    { width: 900, height: 700 },
+  ]) {
+    test.describe(`at ${size.width} x ${size.height}`, () => {
+      test.use({ viewport: size });
+
+      test('has the same width for a pass, a marginal verdict, a notice and while checking', async ({
+        page,
+      }) => {
+        const width = async () => (await box(page.locator('#stage svg'))).width;
+        const widths: Record<string, number> = {};
+        await openStage(page, '?render=flat');
+        await setPayloadAndWait(page, 'https://example.com/steady-a');
+        widths.pass = await width();
+
+        await forceCapture(page, 'low-contrast');
+        const marginal = await setPayloadAndWait(page, 'https://example.com/steady-b');
+        expect(marginal.status).toBe('marginal');
+        widths.marginal = await width();
+
+        await page.evaluate(() => {
+          (
+            window as unknown as { __relief: { store: { set(p: Record<string, unknown>): void } } }
+          ).__relief.store.set({ fallbackReason: 'slow' });
+        });
+        await expect(page.locator('#scan-status')).toContainText(SLOW_NOTICE);
+        widths['marginal with notice'] = await width();
+
+        await setPayload(page, 'https://example.com/steady-c');
+        await page.waitForFunction(
+          () => document.querySelector('#scan-status')?.getAttribute('data-status') === 'checking',
+        );
+        widths.checking = await width();
+
+        const values = Object.values(widths);
+        expect(
+          Math.max(...values) - Math.min(...values),
+          `widths of the code in px: ${JSON.stringify(widths)}`,
+        ).toBeLessThanOrEqual(1);
+      });
+    });
+  }
+});
+
+test.describe('relief top view clear of every block, with a scan verdict present', () => {
+  test.use({ reducedMotion: 'reduce' });
+
+  async function openTopView(page: Page): Promise<void> {
+    await openRelief(page);
+    await page.locator('#view-top').click();
+    await expect(page.locator('#stage')).toHaveAttribute('data-view', 'top');
+    await waitSettled(page);
+    await waitForNoFrames(page);
+    await waitFinal(page);
+    await expect(page.locator('#scan-status')).not.toHaveText('');
+  }
+
+  for (const size of [
+    { width: 1440, height: 900 },
+    { width: 1366, height: 768 },
+    { width: 1280, height: 800 },
+    { width: 1280, height: 720 },
+    { width: 1100, height: 900 },
+    { width: 900, height: 700 },
+  ]) {
+    test.describe(`at ${size.width} x ${size.height}`, () => {
+      test.use({ viewport: size });
+
+      test('keeps the code and its quiet zone clear of every block and at least 240 px wide', async ({
+        page,
+      }) => {
+        await openTopView(page);
+        const modules = (await storeView(page)).encoded;
+        if (!modules.ok) throw new Error('the content does not encode');
+        await hideOverlays(page);
+        const stage = await box(page.locator('#stage'));
+        let bounds: ReturnType<typeof darkBounds> = null;
+        await expect
+          .poll(
+            async () => {
+              bounds = darkBounds(await screenshotRgba(page, page.locator('#stage')), 0.3);
+              return bounds !== null;
+            },
+            { timeout: reliefWait(30_000) },
+          )
+          .toBe(true);
+        if (!bounds) throw new Error('no dark pixels on the stage');
+        const b = bounds as { x0: number; y0: number; x1: number; y1: number };
+        // The dark modules span the matrix; the quiet zone is four more modules on every side.
+        const side = b.x1 - b.x0 + 1;
+        const quiet = (4 * side) / modules.size;
+        const code: Box = {
+          x: stage.x + b.x0 - quiet,
+          y: stage.y + b.y0 - quiet,
+          width: side + 2 * quiet,
+          height: b.y1 - b.y0 + 1 + 2 * quiet,
+        };
+        expect(code.width, 'width of the code with its quiet zone').toBeGreaterThanOrEqual(240);
+        const hits: string[] = [];
+        for (const [name, other] of await blocksAround(page)) {
+          if (name === 'print hint' && (other.width === 0 || other.height === 0)) continue;
+          expect(other.width, `${name} has a box`).toBeGreaterThan(0);
+          if (overlaps(code, other)) hits.push(`${name} by ${overlapDepth(code, other)} px`);
+        }
+        expect(hits, 'blocks that overlap the code').toEqual([]);
+      });
+    });
+  }
+
+  for (const size of [
+    { width: 1366, height: 768 },
+    { width: 1280, height: 800 },
+  ]) {
+    test.describe(`decoding at ${size.width} x ${size.height}`, () => {
+      test.use({ viewport: size });
+
+      test('still reads the top view as it is on screen, Plaster preset', async ({ page }) => {
+        await openTopView(page);
+        await page.locator('#presets [data-preset="plaster"]').click();
+        await expect(page.locator('#presets [data-preset="plaster"]')).toHaveAttribute(
+          'aria-pressed',
+          'true',
+        );
+        await waitSettled(page);
+        await waitForNoFrames(page);
+        const m = await requireMatrix(page);
+        let text: string | null = null;
+        await expect
+          .poll(
+            async () => {
+              text = await decodedText(await screenshotRgba(page, page.locator('#stage')));
+              return text;
+            },
+            { timeout: reliefWait(30_000) },
+          )
+          .toBe(m.payload);
+      });
+    });
+  }
 });
 
 test.describe('layout on a phone with real content', () => {

@@ -93,6 +93,20 @@ describe('checkSizes', () => {
       );
     });
 
+    it('reports the initial total on its own when only a lowered total limit is broken', () => {
+      // 30 + 8 + 40 = 78 KB: every part is within its own limit, the sum is over 70 KB
+      const messages = checkSizes({ files: within(), initial: INITIAL }, { total: 70 * KB });
+      expect(messages).toHaveLength(1);
+      expect(messages[0]).toContain('Initial total');
+    });
+
+    it('keeps the other limits when only the total is overridden', () => {
+      const files = [{ name: 'index-a1.js', gzipBytes: 45 * KB + 1 }];
+      const messages = checkSizes({ files, initial: ['index-a1.js'] }, { total: 200 * KB });
+      expect(messages).toHaveLength(1);
+      expect(messages[0]).toContain('Entry JS');
+    });
+
     it('does not count lazy files', () => {
       const files = within([
         file('relief-b2.js', 280),

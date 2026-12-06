@@ -38,9 +38,11 @@ export function groupOf(name, initial) {
 /**
  * @param {{ files: { name: string, gzipBytes: number }[], initial: string[] }} input
  *   `files` is every file in dist/assets; `initial` the names the built page loads at once.
+ * @param {Partial<typeof LIMITS>} [overrides] budgets to use instead of the defaults
  * @returns {string[]} one message per broken budget
  */
-export function checkSizes({ files, initial }) {
+export function checkSizes({ files, initial }, overrides = {}) {
+  const limits = { ...LIMITS, ...overrides };
   const loaded = new Set(initial);
   const messages = [];
   const sums = { 'entry js': 0, css: 0, fonts: 0 };
@@ -51,20 +53,20 @@ export function checkSizes({ files, initial }) {
     const group = groupOf(f.name, loaded);
     if (group in sums) sums[group] += f.gzipBytes;
     const single = {
-      'relief chunk': LIMITS.relief,
-      'decoder js': LIMITS.decoderJs,
-      'decoder wasm': LIMITS.decoderWasm,
+      'relief chunk': limits.relief,
+      'decoder js': limits.decoderJs,
+      'decoder wasm': limits.decoderWasm,
     }[group];
     if (single !== undefined && f.gzipBytes > single) {
       over(`${group} ${f.name}`, f.gzipBytes, single);
     }
     if (group === 'no budget') messages.push(`${f.name} is a lazy script with no budget`);
   }
-  if (sums['entry js'] > LIMITS.entry) over('Entry JS', sums['entry js'], LIMITS.entry);
-  if (sums.css > LIMITS.css) over('CSS', sums.css, LIMITS.css);
-  if (sums.fonts > LIMITS.fonts) over('Fonts', sums.fonts, LIMITS.fonts);
+  if (sums['entry js'] > limits.entry) over('Entry JS', sums['entry js'], limits.entry);
+  if (sums.css > limits.css) over('CSS', sums.css, limits.css);
+  if (sums.fonts > limits.fonts) over('Fonts', sums.fonts, limits.fonts);
   const total = sums['entry js'] + sums.css + sums.fonts;
-  if (total > LIMITS.total) over('Initial total', total, LIMITS.total);
+  if (total > limits.total) over('Initial total', total, limits.total);
   return messages;
 }
 

@@ -13,7 +13,6 @@ const PLINTH_SIZE = 12.5;
 const PLINTH_SHARE = 0.7; // of the shorter side of the free space right of the panel, at the start pose
 const DRAG_PX = 4; // a pointer that moves further than this while down is a drag
 const TOP_SHARE = 0.58; // of the shorter side of the free space right of the panel; the flat code uses the same share
-const FLAT_SHARE = TOP_SHARE; // the flat code is the same size as the top view
 const TARGET_Y = 1.1;
 const VIEW_MS = 700;
 const OPENING_MS = 1400;
@@ -32,8 +31,12 @@ export interface CameraRig {
   camera: PerspectiveCamera;
   /** Straight down, framed exactly on the tablet. Used only for captures. */
   captureCamera: OrthographicCamera;
-  /** `shift` moves the picture right by that many pixels (room for the panel on the left). */
-  resize(width: number, height: number, shift: number): void;
+  /**
+   * `shift` moves the picture right by that many pixels (room for the panel on the left).
+   * `codeSide`, when above 0, is the side in pixels the page wants the code (and so the top view)
+   * to have; the orbit shrinks with it. 0 means the usual share.
+   */
+  resize(width: number, height: number, shift: number, codeSide?: number): void;
   setView(view: View): void;
   /** The first camera move: from the flat code's top view to the starting orbit pose. */
   open(): void;
@@ -75,6 +78,7 @@ export function createCameraRig(
 
   let width = 1; // of the picture's own space: the stage less the room kept for the panel
   let height = 1;
+  let share = TOP_SHARE; // of the shorter side of the free space: what the top view (and the flat code) fills
   let wanted: View = 'orbit';
   let opening = true;
   let tween: { from: Pose; to: Pose; start: number; ms: number } | null = null;
@@ -87,7 +91,7 @@ export function createCameraRig(
   const orbitK = () =>
     halfHeight(
       PLINTH_SIZE * (Math.abs(Math.cos(START_AZIMUTH)) + Math.abs(Math.sin(START_AZIMUTH))),
-      PLINTH_SHARE,
+      PLINTH_SHARE * (share / TOP_SHARE),
     );
   const startPose = (): Pose => ({
     azimuth: START_AZIMUTH,
@@ -177,17 +181,18 @@ export function createCameraRig(
     camera,
     captureCamera,
 
-    resize(w, h, shift) {
+    resize(w, h, shift, codeSide = 0) {
       const wasK = orbitK();
       width = w - 2 * shift;
       height = h;
+      share = codeSide > 0 ? Math.min(TOP_SHARE, codeSide / Math.min(width, height)) : TOP_SHARE;
       camera.aspect = w / h;
       if (shift === 0) camera.clearViewOffset();
       else camera.setViewOffset(w, h, -shift, 0, w, h);
       limitZoom();
       if (!tween) {
-        if (wanted === 'top') apply(topPose(TOP_SHARE));
-        else if (opening) apply(topPose(FLAT_SHARE));
+        if (wanted === 'top') apply(topPose(share));
+        else if (opening) apply(topPose(share));
         else {
           const current = read();
           apply({ ...current, k: current.k * (orbitK() / wasK || 1) });
@@ -202,7 +207,7 @@ export function createCameraRig(
       if (view === wanted) return;
       if (wanted === 'orbit' && !tween && !opening) savedOrbit = read();
       wanted = view;
-      moveTo(view === 'top' ? topPose(TOP_SHARE) : (savedOrbit ?? startPose()), VIEW_MS);
+      moveTo(view === 'top' ? topPose(share) : (savedOrbit ?? startPose()), VIEW_MS);
     },
 
     open() {

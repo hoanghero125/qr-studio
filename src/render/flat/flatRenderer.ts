@@ -1,42 +1,20 @@
 import { type QrMatrix, QUIET_ZONE } from '../../core/encode';
 import { cells, isDark } from '../../core/matrix';
+import { matrixToSvg } from '../../export/svg';
 import type { Preset } from '../../presets/types';
 import type { Renderer, RendererOptions } from '../renderer';
 
 const FADE_MS = 160;
 const REDUCED_FADE_MS = 120;
-const SVG_NS = 'http://www.w3.org/2000/svg';
 
 function parseHex(color: string): [number, number, number] {
   const n = Number.parseInt(color.slice(1), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-/** Horizontal runs of dark modules, merged per row and offset by the quiet zone. */
-function runsPath(m: QrMatrix): string {
-  const parts: string[] = [];
-  for (let row = 0; row < m.size; row++) {
-    let col = 0;
-    while (col < m.size) {
-      if (!isDark(m, row, col)) {
-        col++;
-        continue;
-      }
-      const start = col;
-      while (isDark(m, row, col)) col++;
-      parts.push(`M${start + QUIET_ZONE} ${row + QUIET_ZONE}h${col - start}v1h-${col - start}z`);
-    }
-  }
-  return parts.join('');
-}
-
 function buildSvg(m: QrMatrix, ink: string, paper: string): SVGSVGElement {
-  const c = cells(m);
   const host = document.createElement('div');
-  host.innerHTML =
-    `<svg xmlns="${SVG_NS}" viewBox="0 0 ${c} ${c}" width="${c * 10}" height="${c * 10}" ` +
-    `shape-rendering="crispEdges"><rect width="${c}" height="${c}" fill="${paper}"/>` +
-    `<path fill="${ink}" d="${runsPath(m)}"/></svg>`;
+  host.innerHTML = matrixToSvg(m, { ink, paper });
   const svg = host.firstElementChild as SVGSVGElement;
   svg.style.position = 'absolute'; // size and place: the page's stylesheet
   return svg;

@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { openStage, specimenOf, storeView, typeText, typeWifi, waitSettled } from './helpers';
+import { waitFinal } from './scanHelpers';
 
 const LINK = 'https://example.com/relief';
 const SECRET = 'S3cret-pass;word';
@@ -336,6 +337,8 @@ test.describe('the Wi-Fi password stays private', () => {
   test('stays on the same page, with no request, when Enter is pressed in the fields', async ({
     page,
   }) => {
+    // The scan check fetches its own decoder lazily; let that finish before recording.
+    await waitFinal(page);
     const hrefBefore = page.url();
     const requests: string[] = [];
     let navigations = 0;

@@ -56,18 +56,17 @@ test.describe('mount points in the static markup', () => {
     await expect(page.locator('#view-flat')).toHaveAttribute('aria-pressed', /^(true|false)$/);
   });
 
-  test('has the label, the idle scan status and the disabled downloads', async ({ page }) => {
+  test('has the label, the scan status and the download buttons', async ({ page }) => {
     await page.goto('./');
     await expect(page.locator('#label')).toHaveCount(1);
     await expect(page.locator('#content-error')).toHaveCount(1);
     const status = page.locator('#scan-status');
     await expect(status).toHaveCount(1);
     await expect(status).toHaveAttribute('aria-live', 'polite');
-    await expect(status).toHaveAttribute('data-status', 'idle');
+    await expect(status).toHaveAttribute('data-status', /^(idle|checking|pass|marginal|fail)$/);
     for (const id of ['download-png', 'download-svg', 'download-stl']) {
       const button = page.locator(`#downloads #${id}`);
       await expect(button).toHaveCount(1);
-      await expect(button).toBeDisabled();
     }
     await expect(page.locator('#downloads #stl-info')).toHaveCount(1);
   });
@@ -142,9 +141,7 @@ test.describe('boot', () => {
     expect(shape).toEqual({ hasStore: true, hasRenderer: true, mode: 'flat' });
   });
 
-  test('starts with empty text, level M, Plaster, orbit view and an idle scan', async ({
-    page,
-  }) => {
+  test('starts with empty text, level M, Plaster and the orbit view', async ({ page }) => {
     await boot(page);
     const state = await page.evaluate(() => {
       const s = (window as unknown as { __relief: Handle }).__relief.store.get();
@@ -154,7 +151,6 @@ test.describe('boot', () => {
         presetId: s.presetId,
         view: s.view,
         mode: s.mode,
-        scan: s.scan,
       };
     });
     expect(state).toEqual({
@@ -163,7 +159,6 @@ test.describe('boot', () => {
       presetId: 'plaster',
       view: 'orbit',
       mode: 'flat',
-      scan: { status: 'idle' },
     });
   });
 

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Response, test } from '@playwright/test';
 import { encodeQr } from '../src/core/encode';
 import { rasterize } from '../src/core/matrix';
 import {
@@ -25,6 +25,7 @@ import {
   waitForNoFrames,
   waitSettled,
 } from './helpers';
+import { waitFinal } from './scanHelpers';
 
 test.describe.configure({ timeout: reliefWait(RELIEF_TEST_TIMEOUT) });
 
@@ -139,15 +140,20 @@ test.describe('relief on the page', () => {
       const context = await browser.newContext({ baseURL });
       try {
         const page = await context.newPage();
-        const found: { url: string; body: Promise<string> }[] = [];
-        page.on('response', (r) => {
-          if (r.request().resourceType() === 'script' && r.status() === 200) {
-            found.push({ url: new URL(r.url()).pathname, body: r.text() });
-          }
-        });
+        const found: Response[] = [];
+        const collect = (r: Response) => {
+          if (r.request().resourceType() === 'script' && r.status() === 200) found.push(r);
+        };
+        page.on('response', collect);
         await page.goto(`./${query}`);
         await page.locator(ready).waitFor({ timeout: reliefWait(90_000) });
-        return await Promise.all(found.map(async (f) => ({ url: f.url, body: await f.body })));
+        // The scan check loads its decoder after the stage settles: wait for its verdict, then
+        // stop collecting, so every script is known before any body is read.
+        await waitFinal(page);
+        page.off('response', collect);
+        return await Promise.all(
+          found.map(async (r) => ({ url: new URL(r.url()).pathname, body: await r.text() })),
+        );
       } finally {
         await context.close();
       }
@@ -162,7 +168,8 @@ test.describe('relief on the page', () => {
     for (const s of flat) expect(threeCode.test(s.body), s.url).toBe(false);
     const entry = relief.filter((s) => flat.some((f) => f.url === s.url));
     for (const s of entry) expect(threeCode.test(s.body), s.url).toBe(false);
-    const lazy = relief.filter((s) => !flat.some((f) => f.url === s.url));
+    const isDecoder = (url: string) => /\/decoder-[^/]+\.js$/.test(url);
+    const lazy = relief.filter((s) => !flat.some((f) => f.url === s.url) && !isDecoder(s.url));
     expect(lazy).toHaveLength(1);
     expect(threeCode.test(lazy[0]?.body ?? '')).toBe(true);
   });
@@ -364,6 +371,7 @@ test.describe('reduced motion', () => {
 
   test('settles within 300 ms of a content change', async ({ page }) => {
     await openRelief(page);
+    await waitFinal(page);
     const ms = await page.evaluate(
       () =>
         new Promise<number>((resolve, reject) => {
