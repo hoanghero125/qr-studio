@@ -37,6 +37,10 @@ The site is served under the base path `/qr-studio/`, set only in `vite.config.t
 9. Every pure module has unit tests beside it. Anything visible has a browser test that reads state from the documented attributes, not from pixels.
 10. Branches: `feature/<slug>` from `develop`; `release/<version>` and `hotfix/<version>` into `main`, merged with merge commits. Conventional Commits. `npm run check` passes before a pull request is opened.
 
+## Credits
+
+Type is set in Instrument Serif and Geist Mono, both under the SIL Open Font License 1.1 (texts in `public/licenses/`, shipped at `licenses/` in the built site).
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
