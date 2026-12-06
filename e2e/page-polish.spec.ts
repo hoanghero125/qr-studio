@@ -245,6 +245,9 @@ test.describe('flat code on short windows', () => {
     { width: 1280, height: 600 },
     { width: 1024, height: 500 },
     { width: 932, height: 430 },
+    { width: 1440, height: 400 },
+    { width: 1366, height: 413 },
+    { width: 2560, height: 400 },
   ]) {
     test.describe(`at ${size.width} x ${size.height}`, () => {
       test.use({ viewport: size });
@@ -270,7 +273,7 @@ test.describe('flat code on short windows', () => {
         await expectCodeClear(page);
       });
 
-      if (size.width === 932 || size.width === 1024) {
+      if (size.height <= 500) {
         for (const at of ['middle', 'bottom'] as const) {
           test(`keeps the code clear of every other block with the page scrolled to the ${at}`, async ({
             page,
