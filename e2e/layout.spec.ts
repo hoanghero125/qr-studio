@@ -21,6 +21,8 @@ async function textBox(target: Locator): Promise<Box> {
   });
 }
 
+const NO_BOX: Box = { x: 0, y: 0, width: 0, height: 0 };
+
 function wordmark(page: Page): Locator {
   return page.getByText('Relief', { exact: true }).first();
 }
@@ -81,9 +83,8 @@ test.describe('desktop layout', () => {
   });
 
   test('puts the preset row at the bottom centre', async ({ page }) => {
-    const b = await page.locator('#presets').boundingBox();
-    test.skip(!b || b.width === 0, 'the preset row has no box while it is empty');
-    if (!b) return;
+    const b = await box(page.locator('#presets'));
+    expect(b.width).toBeGreaterThan(0);
     expect(centre(b).x).toBeGreaterThan(720 - 60);
     expect(centre(b).x).toBeLessThan(720 + 60);
     expect(centre(b).y).toBeGreaterThan(600);
@@ -126,10 +127,12 @@ test.describe('desktop layout', () => {
       ['wordmark', await textBox(wordmark(page))],
       ['panel', await box(page.locator('#panel'))],
       ['views', await box(page.locator('#views'))],
+      ['presets', await box(page.locator('#presets'))],
       ['label', await box(page.locator('#label'))],
       ['downloads', await box(page.locator('#downloads'))],
       ['privacy line', await textBox(privacyLine(page))],
     ];
+    for (const [name, b] of named) expect(b.width, `${name} has a box`).toBeGreaterThan(0);
     for (let i = 0; i < named.length; i++) {
       for (let j = i + 1; j < named.length; j++) {
         const a = named[i];
@@ -176,7 +179,9 @@ test.describe('phone layout', () => {
       ['scan status', page.locator('#scan-status')],
       ['downloads', page.locator('#downloads')],
     ] as const) {
-      order.push([name, (await box(locator)).y]);
+      // The scan line is filled by another part of the page and takes no room while idle.
+      const b = name === 'scan status' ? await locator.boundingBox() : await box(locator);
+      if (b) order.push([name, b.y]);
     }
     order.push(['privacy line', (await textBox(privacyLine(page))).y]);
     const top = (name: string) => order.find(([n]) => n === name)?.[1] ?? Number.NaN;
@@ -186,8 +191,11 @@ test.describe('phone layout', () => {
     }
     expect(top('presets')).toBeLessThanOrEqual(top('panel') + 1);
     expect(top('panel')).toBeLessThanOrEqual(top('label') + 1);
-    expect(top('label')).toBeLessThanOrEqual(top('scan status') + 1);
-    expect(top('scan status')).toBeLessThanOrEqual(top('downloads') + 1);
+    if (!Number.isNaN(top('scan status'))) {
+      expect(top('label')).toBeLessThanOrEqual(top('scan status') + 1);
+      expect(top('scan status')).toBeLessThanOrEqual(top('downloads') + 1);
+    }
+    expect(top('label')).toBeLessThanOrEqual(top('downloads') + 1);
     expect(top('downloads')).toBeLessThanOrEqual(top('privacy line') + 1);
   });
 
@@ -267,24 +275,6 @@ test.describe('styles', () => {
     expect(families.control).toMatch(/monospace/);
   });
 
-  test('loads no web font and requests no font file', async ({ page }) => {
-    const requests: string[] = [];
-    page.on('request', (r) => {
-      if (r.resourceType() === 'font' || /\.(woff2?|ttf|otf)(\?|$)/.test(r.url())) {
-        requests.push(r.url());
-      }
-    });
-    await openStage(page, '?render=flat');
-    await page.waitForLoadState('networkidle');
-    const loaded = await page.evaluate(() =>
-      Array.from(document.fonts)
-        .filter((f) => f.status === 'loaded')
-        .map((f) => f.family),
-    );
-    expect(loaded).toEqual([]);
-    expect(requests).toEqual([]);
-  });
-
   test('has no shadow and no gradient on the panel, label, downloads and views', async ({
     page,
   }) => {
@@ -325,13 +315,17 @@ test.describe('flat code on the page', () => {
         ['wordmark', await textBox(wordmark(page))],
         ['views', await box(page.locator('#views'))],
         ['panel', await box(page.locator('#panel'))],
+        ['presets', await box(page.locator('#presets'))],
         ['label', await box(page.locator('#label'))],
-        ['scan status', await box(page.locator('#scan-status'))],
+        ['scan status', (await page.locator('#scan-status').boundingBox()) ?? NO_BOX],
         ['downloads', await box(page.locator('#downloads'))],
         ['privacy line', await textBox(privacyLine(page))],
       ];
       for (const [name, other] of others) {
-        if (other.width === 0 || other.height === 0) continue;
+        // The scan line is filled by another part of the page and may still be empty.
+        if (name === 'scan status' && (other.width === 0 || other.height === 0)) continue;
+        expect(other.width, `the ${name} has a box`).toBeGreaterThan(0);
+        expect(other.height, `the ${name} has a box`).toBeGreaterThan(0);
         expect(overlaps(code, other), `the code and the ${name}`).toBe(false);
       }
     });

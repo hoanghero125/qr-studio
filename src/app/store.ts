@@ -3,23 +3,17 @@ import type { Ecc, QrMatrix } from '../core/encode';
 import type { Result } from '../core/result';
 import type { PresetId } from '../presets/types';
 import type { Renderer, RenderMode, View } from '../render/renderer';
+import type { ScanResult, ScanVerdict } from '../scan/scanCheck';
 
-// Scan types are declared here, as types only, until the scan check owns them.
-export type ScanVerdict = 'pass' | 'marginal' | 'fail';
+export type { ScanResult, ScanVerdict };
 
-export interface ScanResult {
-  verdict: ScanVerdict;
-  decodedText: string | null; // from the full-size decode
-  fullSize: boolean; // full-size capture decoded to exactly the payload bytes
-  stress: boolean; // reduced-size image decoded to exactly the payload bytes
-  contrast: number; // measureContrast on the full-size capture
-  elapsedMs: number;
-}
+/** What a scan result was made for: never the password of a Wi-Fi code. */
+export type ScanSubject = { type: 'text' } | { type: 'wifi'; ssid: string };
 
 export type ScanState =
   | { status: 'idle' }
   | { status: 'checking'; generation: number }
-  | { status: 'done'; generation: number; result: ScanResult };
+  | { status: 'done'; generation: number; result: ScanResult; of?: ScanSubject };
 
 export interface AppState {
   content: Content;
@@ -32,6 +26,8 @@ export interface AppState {
    *  after setMatrix resolves, after setPreset, after a renderer swap. */
   renderGeneration: number;
   scan: ScanState;
+  /** Why the page is flat when the relief renderer gave up; cleared when the user picks flat. */
+  fallbackReason?: 'slow' | 'context-lost';
 }
 
 export interface Store {

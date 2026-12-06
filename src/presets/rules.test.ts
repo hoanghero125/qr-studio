@@ -473,6 +473,57 @@ describe('validatePreset', () => {
     });
   });
 
+  describe('emissive of at most 0.05', () => {
+    const limit = grayAtMost(0.05);
+
+    it('accepts a block with no emissive colour', () => {
+      const p = change((x) => {
+        x.block.emissive = undefined;
+      });
+      expect(validatePreset(p)).toEqual([]);
+    });
+
+    it('accepts an emissive colour at the limit', () => {
+      const p = change((x) => {
+        x.block.emissive = limit.at;
+      });
+      expect(validatePreset(p)).toEqual([]);
+    });
+
+    it('reports an emissive colour just above the limit', () => {
+      const p = change((x) => {
+        x.block.emissive = limit.above;
+      });
+      expect(validatePreset(p).length).toBeGreaterThanOrEqual(1);
+    });
+
+    it('reports a bright emissive colour', () => {
+      const p = change((x) => {
+        x.block.emissive = '#808080';
+      });
+      expect(validatePreset(p).length).toBeGreaterThanOrEqual(1);
+    });
+
+    it('reports a saturated emissive colour whose luminance is above the limit', () => {
+      const p = change((x) => {
+        x.block.emissive = '#00FF00';
+      });
+      expect(validatePreset(p).length).toBeGreaterThanOrEqual(1);
+    });
+
+    it('accepts a saturated emissive colour whose luminance is under the limit', () => {
+      const p = change((x) => {
+        x.block.emissive = '#400000';
+      });
+      expect(luminance('#400000')).toBeLessThan(0.05);
+      expect(validatePreset(p)).toEqual([]);
+    });
+
+    it('keeps the emissive colour of Plaster valid', () => {
+      expect(luminance(getPreset('plaster').block.emissive ?? '#000000')).toBeLessThanOrEqual(0.05);
+    });
+  });
+
   describe('softbox count between 1 and 4', () => {
     it('reports no softboxes', () => {
       expect(

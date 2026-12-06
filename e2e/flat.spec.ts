@@ -16,6 +16,7 @@ import {
   transformImage,
   transformMatrix,
 } from './helpers';
+import { waitFinal } from './scanHelpers';
 
 const LINK = 'https://example.com/relief';
 const WIFI = {
@@ -339,6 +340,7 @@ test.describe('flat renderer contract', () => {
   });
 
   test('resolves setMatrix after a short cross-fade', async ({ page }) => {
+    await waitFinal(page);
     const ms = await page.evaluate(async () => {
       const h = (
         window as unknown as {
@@ -358,6 +360,7 @@ test.describe('flat renderer contract', () => {
   });
 
   test('resolves a superseded setMatrix when it is superseded', async ({ page }) => {
+    await waitFinal(page);
     const result = await page.evaluate(async () => {
       const h = (
         window as unknown as {

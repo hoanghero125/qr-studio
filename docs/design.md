@@ -162,7 +162,7 @@ e2e/
 docs/design.md                 this document
 ```
 
-Dependency direction, enforced by review: `core` imports nothing of ours. `presets` imports only its own types. `render`, `scan`, `export` import `core` and `presets`. `ui` and `app` import everything. Only `src/render/relief/**` imports `three`. Only `src/core/encode.ts` imports `uqr`. Only `src/scan/decoder.ts` (and `test/helpers`) imports `zxing-wasm`.
+Dependency direction, enforced by review: `core` imports nothing of ours. The flat renderer imports `export/svg`, so the screen shows the file that is downloaded. `presets` imports only its own types. `render`, `scan`, `export` import `core` and `presets`. `ui` and `app` import everything. Only `src/render/relief/**` imports `three`. Only `src/core/encode.ts` imports `uqr`. Only `src/scan/decoder.ts` (and `test/helpers`) imports `zxing-wasm`.
 
 ---
 
@@ -377,7 +377,16 @@ export const MIN_CONTRAST = 0.40;
 export function checkScan(
   capture: (sizePx: number) => ImageData,   // pass renderer.captureTop
   matrix: QrMatrix,
+  deps?: {                                  // optional, for tests; defaults are the lazy decodeQr and a 2D-canvas downscale
+    decode?: (image: ImageData) => Promise<DecodeResult | null>;
+    downscale?: (image: ImageData, sizePx: number) => ImageData;
+  },
 ): Promise<ScanResult>;
+
+// pure helpers, also exported from scan/scanCheck.ts
+export function scanVerdict(fullSize: boolean, stress: boolean, contrast: number): ScanVerdict;
+export function checkSizePx(m: QrMatrix): number;    // clamp(cells * 8, 384, 1024)
+export function stressSizePx(m: QrMatrix): number;   // cells * 4
 ```
 
 Exactly what is decoded and what counts as a pass:
@@ -390,6 +399,8 @@ Exactly what is decoded and what counts as a pass:
    - `fail`: full-size does not match.
 
 What the page does with each verdict is in section 7.
+
+**When the check runs (page).** The status goes to "Checking..." at once when the content, the error-correction level, the mode or the matrix changes, and the check itself runs 150 ms after the picture has settled (`renderGeneration` rises). The first check of a page load and the check after a preset change wait 1200 ms instead: the capture can hold the main thread for a second on a slow rasteriser, which would freeze the 400 ms preset dissolve half way or meet the first thing typed. A result is stored with what it was made for (`scan.of`: text, or a Wi-Fi network's name, never its password), and the status line is written from that, not from the live content.
 
 ### 5.9 `export/`: the three exporters
 
@@ -435,6 +446,8 @@ export interface AppState {
    *  after setMatrix resolves, after setPreset, after a renderer swap. */
   renderGeneration: number;
   scan: ScanState;
+  /** Why the page is flat after the relief renderer gave up; set by main.ts, cleared when the user picks flat. */
+  fallbackReason?: 'slow' | 'context-lost';
 }
 
 export interface Store {
@@ -453,7 +466,7 @@ export interface AppContext {
 export type Mount = (root: HTMLElement, ctx: AppContext) => void;
 ```
 
-The mounts are named `mountInputPanel`, `mountPresetPicker`, `mountWallLabel`, `mountScanStatus`, `mountDownloads` and `mountViewControls`, called by `main.ts` with `#panel`, `#presets`, `#label`, `#scan-status`, `#downloads` and `#views`. Until M1-5, `ScanResult` and `ScanVerdict` are declared in `store.ts` as types only; the scan item moves them to `scan/scanCheck.ts`.
+The mounts are named `mountInputPanel`, `mountPresetPicker`, `mountWallLabel`, `mountScanStatus`, `mountDownloads` and `mountViewControls`, called by `main.ts` with `#panel`, `#presets`, `#label`, `#scan-status`, `#downloads` and `#views`. `ScanResult` and `ScanVerdict` are declared in `scan/scanCheck.ts`; `store.ts` imports them as types and re-exports them.
 
 ```ts
 // app/pipeline.ts
@@ -489,9 +502,13 @@ World units. Y is up. Matrix column maps to +X, matrix row to +Z, so the code re
 - **Contact shadow**: a small greyscale texture generated from the matrix (4 px per cell, dark footprints, three box-blur passes done in JS, no `ctx.filter`) multiplied into the tablet's colour. Strength is `relief.contactShadow` (at most 0.15). It seats the blocks on the tablet; without it they look pasted on.
 - **Grain**: one 256 x 256 tiling noise texture generated at run time, used as a bump map with per-material strength `grain`. It gives plaster, paper and stone a surface at a cost of zero downloaded bytes.
 - **Renderer**: `antialias: true`, device pixel ratio capped at 2 (1.5 on the low tier), `NeutralToneMapping` (it keeps base colours true, which keeps contrast predictable), sRGB output, `PCFShadowMap` (three 0.187.0 removed `PCFSoftShadowMap`; this is its soft filter), shadow map 2048 (1024 on the low tier), `shadowMap.autoUpdate = false`.
-- **Camera**: perspective, 28 degree vertical field of view (a long lens, as in product photography). Starting pose: azimuth +32 (the key's convention: positive towards +X, so the shadows fall into view), elevation 38 degrees, distance chosen so the plinth fills about 70% of the stage's shorter side. `OrbitControls` with damping, no panning, polar angle limited to 0..80 degrees, zoom limited to 0.6x..1.8x of the start distance.
-- **Top view on screen**: a 700 ms tween (easeInOutCubic) to polar 0, azimuth 0, while the field of view narrows from 28 to 6 degrees and the camera dollies back to keep the tablet the same size, ending with the tablet filling 58% of the stage's shorter side (it was 86%: with the stage now filling the window the modules came out so large that the seams between blocks broke the decoder's finder patterns, and the smaller code also leaves room for the page's text around it). At 6 degrees the picture is near-orthographic: block sides are invisible. Dragging while in top view returns to orbit (the same tween reversed) and fires `onViewChange('orbit')`.
-- **Build notes (M1-3).** `shadow.radius` is set from the key's softness as a fixed world distance (0.05 units per step of softness), so the penumbra is the same on both quality tiers. The preset's softbox and exposure values are tuned so no slab clips: the tablet, the plinth top and the plinth's sides read as three different values and Plaster's blocks carry a faint `emissive` (`#3A3633`) so their shaded sides stay graphite. The relief renderer reports that it can no longer be used (context lost for good, or the governor's last step) by dispatching a `relief-fallback` event on the stage; `main.ts` then swaps to the flat renderer. The tablet's contact texture is dark under every block and in the crevices between neighbours (the environment light has no occlusion, and without it the thin seams between adjacent blocks read as light lines that break the finder patterns for a decoder).
+- **Camera**: perspective, 28 degree vertical field of view (a long lens, as in product photography). Starting pose: azimuth +32 (the key's convention: positive towards +X, so the shadows fall into view), elevation 38 degrees, distance chosen so the plinth fills about 70% of the shorter side of the free space right of the panel (the whole stage on a phone). `OrbitControls` with damping, no panning, polar angle limited to 0..80 degrees, zoom limited to 0.6x..1.8x of the start distance.
+- **Top view on screen**: a 700 ms tween (easeInOutCubic) to polar 0, azimuth 0, while the field of view narrows from 28 to 6 degrees and the camera dollies back to keep the tablet the same size, ending with the tablet filling 58% of the shorter side of the free space right of the panel (the whole stage on a phone; it was 86% of the stage's shorter side: with the stage now filling the window the modules came out so large that the seams between blocks broke the decoder's finder patterns, and the smaller code also leaves room for the page's text around it). At 6 degrees the picture is near-orthographic: block sides are invisible. Dragging while in top view returns to orbit (the same tween reversed) and fires `onViewChange('orbit')`.
+- **Build notes (M1-3).** `shadow.radius` is set from the key's softness as a fixed world distance (0.05 units per step of softness), so the penumbra is the same on both quality tiers. The preset's softbox and exposure values are tuned so no slab clips: the tablet, the plinth top and the plinth's sides read as three different values and Plaster's blocks carry a faint `emissive` (`#3F3C39`, at the rule's limit) so their shaded sides stay graphite. The relief renderer reports that it can no longer be used (context lost for good, or the governor's last step) by dispatching a `relief-fallback` event on the stage; `main.ts` then swaps to the flat renderer. The tablet's contact texture is dark under every block and in the crevices between neighbours (the environment light has no occlusion, and without it the thin seams between adjacent blocks read as light lines that break the finder patterns for a decoder).
+- **Build notes (M1-4).** The space the panel takes on the left of the stage is defined once: the CSS custom property `--panel-room` (registered as a `<length>`, so its computed value is in pixels). The flat code's position and size in the stylesheet and the relief renderer both read it; the renderer reads it from the stage's computed style and no longer looks up `#panel`. The picture's own space is the stage less that room (width `w - 2 * shift` in the camera rig): the code (flat and top view) is 58% of the shorter side of that space, or less where the page's text needs the room (`--code-side`, section 7), never under 240 px, and the starting orbit pose fits the plinth to 70% of it, so on a narrow window the object shrinks instead of running under the wall label.
+- **Top view on the wall (M1-4).** The relief canvas sits in its own layer, `.relief-view`, and the old picture of a preset change in `.relief-veil`. In the top view the stylesheet masks both to a window round the tablet (0.52 of the code's side from the centre, with a soft edge of 3%), so the plinth fades into the wall and the object is the tablet with a short shadow; nothing of the object runs under the wall label. The window opens and closes with the camera's turn: the registered number `--open` (1 whole, 0 top view) on `#stage` transitions over 700 ms, instantly with reduced motion. The mask is on the layers and not on the canvas because the page styles the canvas itself (its fade-in).
+- **Preset change (M1-4).** `setPreset` lays a veil first: it renders the current frame, copies the canvas into a 2D canvas inside a `div` over the stage (a second change during a fade copies the picture then showing, the frame with the unfinished old veil drawn over it at its present opacity), then applies materials, lights and environment at once, marks the shadow dirty and invalidates, so `setPreset` is synchronous and `captureTop` sees the new preset immediately. The veil fades out with a CSS opacity transition (400 ms; 150 ms with reduced motion) and is removed on `transitionend`, with a timer as a fallback. No animation frame is requested for the fade, and the first preset of a renderer is applied without a veil. The page colours fade over 400 ms through registered `--page-*` colours (instantly with reduced motion).
+- **Frame pacing (M1-4).** While something moves, the loop puts a WebGL2 fence (`fenceSync`) after each frame it draws, and skips drawing (it only asks for the next animation frame) while two of those frames are still unfinished on the GPU. Blocks and camera move by the clock, so a skipped frame only lowers the frame rate. The last frame, where everything stands, is always drawn, and the fences are then dropped, so a short change (a cut with reduced motion) never waits for the GPU. Without this, a GPU slower than the display (software rendering) is handed a picture every animation frame, the queue fills, and the page then blocks for seconds while it drains, which made the first assembly settle several seconds late. The governor sees the frames actually drawn.
 - **Capture**: `captureTop` uses a separate `OrthographicCamera` straight down, framed exactly on the tablet. It renders to the real canvas, not to a render target, so tone mapping, colour space and antialiasing are identical to the screen: within one synchronous task it resizes the drawing buffer to `sizePx`, renders, reads the pixels with `gl.readPixels` (flipped to top-left origin), restores the size and renders the user's view again. The browser composites only after the task, so nothing flickers. The capture always uses settled block heights.
 
 ---
@@ -508,7 +525,8 @@ Five layers. Each one is checkable.
 
 | Verdict | Status line | PNG | SVG | STL |
 |---|---|---|---|---|
-| `pass` | "Reads." and the decoded text | on | on | on |
+| `pass`, text code | "Reads." and the decoded text | on | on | on |
+| `pass`, Wi-Fi code | `Reads: Wi-Fi network "<name>"`; the decoded payload, which holds the password, is never written into the page | on | on | on |
 | `marginal` | "Reads, with little margin. Try a higher error-correction level or the flat view." | on | on | on |
 | `fail` in relief mode | "This view does not read. The flat version does." with a "Switch to flat" action | **off** | on | on |
 | `fail` in flat mode | "This code does not read." | off | off | off |
@@ -519,6 +537,8 @@ SVG and STL stay on after a relief-mode failure because they are made from the m
 **Error-correction levels.** All four are supported. The default is M. The control is a four-step switch labelled "Error correction" with L, M, Q, H; a higher level makes a larger, denser sculpture that survives more damage, which is the right choice for a printed object. The level is never boosted behind the user's back, so the wall label always tells the truth.
 
 **The STL** has no colours. Next to the STL button the page says: "Print the blocks darker than the base. Change filament at 2.0 mm." (section 10).
+
+**The code and the wall (desktop, both modes).** The flat code and the relief's top view are the same size: 58% of the shorter side of the free space, or as large as fits clear of the wall label, scan status and downloads, whichever is smaller, and never under 240 px. The page computes it once as the custom property `--code-side` (registered as a `<length>`); the flat SVG, the top view's mask and the relief camera all read it, and the orbit view shrinks by the same ratio so no block covers a module in either view. The size depends on the window only, never on what the status line says. From 1366 px wide the wall narrows (down to 12.5rem) to stay right of the code, and the code shrinks only if that is not enough. Below 1366 px (and from 700 px of height) the wall is 300 px wide, the decoded text and the print hint are hidden (never the status word or the buttons), and the wall keeps a reserved height of 13rem, the tallest it gets (a marginal verdict with a fallback notice); the code is limited to what fits above it, never under 240 px. A window from 900 to 1365 px wide and under 700 px tall gets the one-column page of the phone, which scrolls as a whole (stage, wordmark and view toggles included), with the stage at least 418 px high so the code is 242 px. (The floor is 242 px, not 240, so a width measured from pixels never rounds under 240.) `captureTop`, which feeds the scan check and the PNG, is off-screen and does not depend on any of this.
 
 ---
 
@@ -597,6 +617,7 @@ export interface Preset {
 | `key.elevation` | at least 50 | a 0.9-cell block then shades at most 0.76 of the neighbouring cell, and partly |
 | `relief.contactShadow` | at most 0.15 | darkened light modules |
 | Every softbox edge lies at least 25 degrees from the zenith when `block.roughness < 0.5` or `block.metalness` is 1 | | a mirror-like block top reflecting a light straight into the top view and turning white |
+| Relative luminance of `block.emissive`, when set | at most 0.05 | a self-lit block that lifts the dark modules towards the light ones |
 | `tablet.roughness` | at least 0.5 | glare on the base |
 | `envIntensity` | at least 0.25 | pitch-black shadows on the base |
 
@@ -642,6 +663,19 @@ Colours are starting values; they may be tuned by eye during M1-4 as long as the
 - Relief: height 0.7, inset 0.04, bevel 0.06, variation 0.2 (a small skyline), contact shadow 0.15.
 - Light: one hard museum spot. Key azimuth 20, elevation 64, `#FFFFFF`, intensity 3.2, softness 2. One cool strip softbox behind (azimuth 160, elevation 28, 70 x 8 degrees, `#9DB4FF`) for a blue edge on the metal. Studio `#08090A`. Environment 0.3. The quiet zone keeps the code safe: the dark room starts outside the tablet.
 
+**Tuned in M1-4.** The presets ship with these departures from the starting values above, all by eye and within the rules and the scan gate. Anything not listed is as written in 8.3. Tablet, plinth and block colours, roughness and `grain` are as in 8.3 unless named.
+
+| Preset | Departures |
+|---|---|
+| Plaster | `exposure` 0.5. Block `#2E2A27` (graphite: a dark warm grey whose top faces, shaded sides and bevels read as three values), `emissive` `#3F3C39` (at the rule's limit). Softboxes 10 and 2.5 (the weak one stays a quarter of the strong). |
+| Obsidian | `exposure` 0.95. Key `#FFF8EE` at 2.6, softness 5. Tablet `#F0E8D6` (grain 0.25), plinth `#DDD2BC`. Block roughness 0.2, clearcoat roughness 0.2, `emissive` `#1F1D1B`. Relief inset 0.02, bevel 0.07, contact shadow 0.12. Both strip softboxes at intensity 8. Environment 0.8. |
+| Bronze | `exposure` 0.8. Key `#FFEED6`. Tablet `#EBE7DB`, plinth `#D2CDBF`. Block `#43301D`, roughness 0.36. Relief inset 0.03, contact shadow 0.15. Studio `#52483C`, environment 1.0. Three softboxes: the warm one on the key side `#FFF4E4` at 12; a warm one opposite the camera (azimuth 205, elevation 36, 60 x 30, `#FFE2B8`, intensity 6) that gives the metal tops and bevels their sheen in the orbit view while the top view still reflects the dark zenith; the cool rim strip narrowed to 50 x 8 at intensity 6, so it outlines the far edges and does not tint the stone. |
+| Cyanotype | `exposure` 0.55. Plinth `#CDD2D3` (grain 0.3). Block `emissive` `#0A1630`. |
+| Oxblood | `exposure` 0.6. Plinth `#D3C3B8` (grain 0.3). Block `emissive` `#2A0608`. Softboxes: the key-side one at 7 and the strip at 9, plus a third opposite the camera (azimuth 210, elevation 36, 60 x 30, white, intensity 4) that shows the lacquer's gloss. |
+| Moonstone | `exposure` 0.8. Key 2.4, softness 2. Block `#3A3F47` (grain 0). Plinth `#33363C` (grain 0.2), so it stays just readable in the dark. Studio `#23262B`, environment 0.6. Relief inset 0.03, bevel 0.05, height variation 0.08. The single cool strip behind (azimuth 160) is replaced by a softer cool softbox opposite the camera (azimuth 200, elevation 34, 70 x 22, `#DDE4FF`, intensity 5) that gives the blocks visible faces and a blue edge, plus a white strip on the left (azimuth -70, elevation 24, 70 x 10, intensity 8). |
+
+Three of these are forced by scanning. On the screen the top view is read at full size, where a module is about 16 px: a lit bevel line between blocks, noise round the modules, or a low-contrast tablet then broke the decoder. That is why Obsidian's strips are modest, its inset is small, and Moonstone's key is soft and its height variation low. The softboxes opposite the camera are placed so that, from the orbit view, the flat tops of the blocks mirror them, and from straight above they mirror only the dark zenith. The floor's shadow is 0.09 (was 0.12). Small text on the page uses a caption tone mixed from `muted` and `text`, which has enough contrast on every preset's wall.
+
 The page takes its colours from the active preset (`page.*` written to CSS custom properties, cross-faded over 400 ms), so choosing a preset re-lights the whole room, not just the object.
 
 ---
@@ -652,7 +686,7 @@ The page takes its colours from the active preset (`page.*` written to CSS custo
 
 One object, and a wall label. The page is a gallery wall: the sculpture stands in it with no frame, and the information about it is set like a museum placard. No cards, no gradients, no drop-shadowed panels, no icons where a word will do.
 
-- **Type**: two families, self-hosted from npm packages (no font CDN, in keeping with "nothing leaves the browser"): *Instrument Serif* (`@fontsource/instrument-serif`) for the wordmark and the label's title line; *Geist Mono* (`@fontsource-variable/geist-mono`) at small sizes with wide tracking for captions, controls and data. Latin subsets only, `font-display: swap`.
+- **Type**: two families, self-hosted from npm packages (no font CDN, in keeping with "nothing leaves the browser"): *Instrument Serif* (`@fontsource/instrument-serif`) for the wordmark and the label's title line; *Geist Mono* (`@fontsource-variable/geist-mono`) at small sizes with wide tracking for captions, controls and data. Latin subsets only, `font-display: swap`. Three files: Instrument Serif regular (the wordmark) and italic (the label's title, as museum labels set the title of a work), and the Latin file of Geist Mono's variable font. The stylesheet declares the three `@font-face` rules itself, pointing at the packages' woff2 files (the packages' own stylesheets also list a woff fallback and, for Geist Mono, every script), so only the three Latin woff2 files are built. Both packages are SIL OFL 1.1, which asks that the licence text travel with the font: each package's `LICENSE` is copied to `public/licenses/`, so Vite puts them at `licenses/` in the build output (not under `assets/`, so outside the size budgets), and the README's Credits line names the typefaces.
 - **The wall label** is live. Example:
 
   > *Relief No. 3*
@@ -686,17 +720,19 @@ One object, and a wall label. The page is a gallery wall: the sculpture stands i
 | `#downloads` | wraps the three download buttons and `#stl-info` | |
 | `#download-png`, `#download-svg`, `#download-stl` | download buttons | `disabled` |
 | `#stl-info` | printed size, e.g. "80 × 80 × 3.2 mm" | |
+| `#scan-to-flat` | "Switch to flat" button inside `#scan-status`, present only after a failed check in relief mode; it clicks `#view-flat` | |
+| STL hint | a `<p class="stl-hint">` after `#stl-info` inside `#downloads`: "Print the blocks darker than the base. Change filament at 2.0 mm." | |
 
-**Desktop** (width 900 px and up): the stage fills the viewport. The wordmark "Relief" sits top left. The input panel is a narrow column (340 px) on the left, vertically centred, with no background of its own: text directly on the wall. The camera's target is shifted so the sculpture is centred in the space to the right of the panel. The preset chips run along the bottom centre. The wall label sits bottom right, with the downloads under it. The top-view and flat toggles sit top right. A single line at the bottom left says: "Made in your browser. Nothing you type is sent anywhere."
+**Desktop** (width 900 px and up): the stage fills the viewport. The wordmark "Relief" sits top left. The input panel is a narrow column (340 px) on the left, vertically centred, with no background of its own: text directly on the wall. The camera's target is shifted so the sculpture is centred in the space to the right of the panel. The preset chips run along the bottom centre. The wall label sits bottom right, with the downloads under it. The top-view and flat toggles sit top right. A single line at the bottom left says: "Made in your browser. Nothing you type is sent anywhere." The wall's width and position follow the code's size (section 7, "The code and the wall").
 
 **Phone** (below 900 px): one column. The stage is the top 56% of the small viewport height (`56svh`) and stays put; below it, in order: preset chips (a horizontal row), the input panel, the wall label with scan status, the downloads, the privacy line. Dragging on the stage orbits (`touch-action: none` on the stage only); the page scrolls from everywhere else. Touch targets are at least 44 px.
 
-Keyboard: every control is reachable in order; the stage is focusable, arrow keys orbit in 5-degree steps, `T` toggles the top view. The stage has `role="img"` and an `aria-label` that states what the code contains ("QR code sculpture encoding: ..."). Focus rings are visible and use `page.accent`.
+Keyboard: every control is reachable in order; the stage is focusable, arrow keys orbit in 5-degree steps, `T` toggles the top view. The stage has `role="img"` and an `aria-label` that states what the code contains: "QR code sculpture encoding: ..." for text and links, and for a Wi-Fi code only the network, `QR code sculpture: Wi-Fi network "<name>"`, because the password is never written into the page (not in an attribute, a title or storage, and not on the wall label). Focus rings are visible and use `page.accent`.
 
 ### 9.3 First paint and loading
 
 1. HTML, CSS and the entry script load. The flat renderer shows the specimen code at once, in the default preset's colours. The page is usable and correct before any 3D code arrives.
-2. If `detectRenderMode` says `relief`, `main.ts` imports the relief chunk. When it is ready, the relief renderer starts in top view showing the same code at the same size, the flat SVG fades out over 200 ms, and the first assembly runs while the camera eases from the top view to the starting orbit pose over 1.4 s. The flat code appears to rise off the page and become an object. This is the site's one flourish, and it is made of the loading sequence itself.
+2. If `detectRenderMode` says `relief`, `main.ts` imports the relief chunk. When it is ready, the relief renderer starts in top view showing the same code at the same size (both read `--code-side`, section 7), the flat SVG fades out over 200 ms, and the first assembly runs while the camera eases from the top view to the starting orbit pose over 1.4 s. The flat code appears to rise off the page and become an object. This is the site's one flourish, and it is made of the loading sequence itself.
 3. The decoder (JS and wasm) is imported when the first check is due.
 
 ### 9.4 The assembly animation
@@ -706,7 +742,7 @@ Triggered by every matrix change (typing, content type, error-correction level).
 - **Same size as before** (most keystrokes): only modules that changed move. New modules rise from the tablet over 320 ms (ease-out with a 3% overshoot); removed ones sink over 200 ms (ease-in). Delay grows with distance from the tablet's centre, up to 180 ms, so a change spreads as a ripple. Whole change: at most 500 ms. Typing feels immediate.
 - **Size changed** (the code moved to another version): all blocks sink over 160 ms, then the new set rises. Finder patterns first (delay 0), timing and alignment patterns next (120 ms), then data modules ordered by distance from the centre across 520 ms, each with a fixed pseudo-random offset of up to 30 ms from a hash of its position. Each rise lasts 420 ms. Whole change: at most 1.3 s.
 - **First assembly**: as "size changed" without the sink, together with the camera move of 9.3.
-- **Preset change**: no block movement. Materials, lights and page colours cross-fade over 400 ms.
+- **Preset change**: no block movement. Materials, lights and page colours cross-fade over 400 ms. In the relief the old picture dissolves from a snapshot (section 6, build notes); the flat renderer's ink and paper follow with a CSS transition on `fill`. With reduced motion the page colours change at once and the relief's old picture dissolves in 150 ms.
 - A newer change interrupts an older one: blocks continue from their current height.
 - The flat renderer cross-fades the old and new SVG over 160 ms.
 
@@ -737,7 +773,7 @@ Sizes are gzipped and enforced by `scripts/check-size.mjs` at the end of every b
 |---|---|---|
 | Entry JS (app, core, presets, flat renderer, exporters, uqr) | 45 KB | at once |
 | CSS | 12 KB | at once |
-| Fonts (two woff2 files, Latin) | 70 KB | at once, `swap` |
+| Fonts (three woff2 files, Latin) | 70 KB | at once, `swap` |
 | **Initial total** | **130 KB** | |
 | Relief chunk (three and `src/render/relief`) | 280 KB | dynamic import after first paint |
 | Decoder JS | 20 KB | dynamic import before the first check |
@@ -745,6 +781,9 @@ Sizes are gzipped and enforced by `scripts/check-size.mjs` at the end of every b
 
 - three is imported by name from `three` and `three/addons/...` only inside `src/render/relief`, so it lands in one chunk and tree-shakes as far as it can. The 280 KB figure is to be confirmed in M1-3 with the pinned version; if the real number is higher, the budget is corrected in this document, not worked around.
 - **Measured in M1-3** (three 0.187.0, named imports, one lazy chunk `relief-<hash>.js`): the relief chunk is 139.3 KB gzipped, half of the 280 KB budget; the entry script is 8.3 KB gzipped. `scripts/check-size.mjs` classifies files by what `dist/index.html` loads at once (entry script, `modulepreload` links, stylesheets): those count towards the entry, CSS, font and initial-total budgets; any other `.js` is lazy and must be a `relief*` chunk (280 KB) or a `decoder*` file (20 KB), and a lazy `.wasm` file is a decoder (430 KB). A lazy script of any other name is reported as having no budget.
+- **Measured in M1-5** (zxing-wasm reader entry, one lazy chunk `decoder-<hash>.js` and one `.wasm`): decoder JS 12.4 KB gzipped (12,689 B), decoder wasm 401 KB gzipped (410,733 B); the entry script, now with exporters, scan status and downloads, is 11.2 KB gzipped (11,472 B).
+- **Measured in M1-4** (gzipped): entry script 10.5 KB, CSS 2.9 KB, fonts 64.8 KB in three files (Instrument Serif regular 20.6 KB, italic 21.6 KB, Geist Mono variable 22.6 KB), initial total about 78 KB; relief chunk 139.7 KB. The italic fits the font budget, so the label's title is set in italic.
+- **Measured on the merged build** (gzipped): entry script 13.5 KB (13,807 B), CSS 3.3 KB (3,329 B), fonts 64.8 KB (66,365 B) in three files, initial total 81.5 KB of 130; relief chunk 139.9 KB (143,305 B); decoder JS 12.4 KB (12,689 B), decoder wasm 401 KB (410,733 B). All budgets met.
 - **Idle means idle.** There is no permanent animation loop. `loop.ts` exposes `invalidate()`; a frame is requested only when something changed: an assembly in progress, a camera tween, orbit damping still settling, a resize, a preset fade. When the last of these ends, no `requestAnimationFrame` is pending and the GPU does nothing. The shadow map is re-rendered only on frames where blocks or the key light changed. Rendering stops while the tab is hidden.
 - **Quality governor.** Two tiers, `high` and `low` (pixel ratio 1.5, shadow map 1024, one bevel segment). Start on `low` when the shorter screen side is under 500 CSS px or `navigator.hardwareConcurrency` is 4 or less. If, during any assembly, 30 consecutive frames take longer than 40 ms each, drop one step: `high` to `low`, `low` to flat (with the status line "Switched to the flat view to keep things smooth."). Never step up automatically.
 - Targets on a mid-range laptop with integrated graphics: 60 frames per second while animating a version-10 code; the flat specimen visible in under 1 s on a fast connection; input to settled sculpture in under 700 ms for a same-size change; scan check in under 150 ms after the decoder is loaded.
@@ -753,7 +792,7 @@ Sizes are gzipped and enforced by `scripts/check-size.mjs` at the end of every b
 
 ## 12. Testing without a human looking
 
-`main.ts` sets `window.__relief` to the `AppContext` (`{ store, getRenderer }`). It is a test handle: browser tests set content and call `getRenderer().captureTop(n)` through it. Remove it, or gate it behind a development flag, once the input panel exists (M1-4 or M1-5).
+`main.ts` sets `window.__relief` to the `AppContext` (`{ store, getRenderer }`). It is a test handle: browser tests set content and call `getRenderer().captureTop(n)` through it. The handle is set only when `navigator.webdriver` is true, which a test driver (Playwright) sets and an ordinary visitor's browser does not, so visitors never get it.
 
 **Unit (Vitest, Node).**
 - `content`: every rule and example of 5.2, every error code.

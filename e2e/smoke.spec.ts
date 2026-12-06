@@ -1,6 +1,9 @@
 import { expect, test } from '@playwright/test';
+import { RELIEF_SETTLE_TIMEOUT, RELIEF_TEST_TIMEOUT, reliefWait } from './helpers';
+import { waitFinal } from './scanHelpers';
 
 test('the built page loads under the base path without console errors', async ({ page }) => {
+  test.setTimeout(reliefWait(RELIEF_TEST_TIMEOUT));
   const errors: string[] = [];
   const assets: { url: string; status: number }[] = [];
   page.on('console', (m) => {
@@ -14,7 +17,11 @@ test('the built page loads under the base path without console errors', async ({
     }
   });
   await page.goto('./');
-  await expect(page.locator('#stage[data-settled="true"]')).toBeVisible();
+  await expect(page.locator('#stage[data-settled="true"]')).toBeVisible({
+    timeout: reliefWait(RELIEF_SETTLE_TIMEOUT),
+  });
+  // The scan check loads its decoder after the first settle: keep collecting until it is done.
+  await waitFinal(page);
   expect(assets.length).toBeGreaterThan(0);
   for (const asset of assets) {
     expect(asset.url.startsWith('/qr-studio/')).toBe(true);
